@@ -45,6 +45,25 @@ The archive does not bundle those system libraries.
 
 ## Connect a device
 
+### From an Android phone or tablet
+
+Install a development APK built with `flutter build apk --debug`. OpenPelo
+appears on the host phone and connects to the Android device you want to manage.
+
+- **USB** — Enable USB debugging on the target. Connect a data cable with the
+  phone acting as the USB host (use an OTG adapter if needed). Tap **Connect
+  USB** in OpenPelo, grant the phone access to the USB device, and accept
+  **Allow USB debugging** on the target.
+- **Wi-Fi** — With both devices on the same network, open **Wi-Fi ADB** on the
+  phone and **Wireless debugging → Pair device with pairing code** on an Android
+  11+ target. Enter the target IP, pairing port and six-digit code. You can
+  leave the connection port blank while pairing. Then use the connection port
+  on the target’s main Wireless debugging screen. OpenPelo remembers its
+  pairing key across app restarts.
+- **USB to Wi-Fi** — For a target without a pairing-code option, connect USB
+  first, then choose **Pair using USB** on the wireless form. Keep the cable
+  connected until OpenPelo confirms the Wi-Fi connection.
+
 ### USB
 
 1. Enable Developer Options on the Android device.
