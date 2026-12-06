@@ -116,6 +116,13 @@ class HomeScreen extends StatelessWidget {
                 }
               } else if (value == 'check_updates') {
                 await provider.checkForUpdates();
+                if (context.mounted &&
+                    provider.updateCheckError == null &&
+                    !provider.isUpdateAvailable) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('OpenPelo is up to date.')),
+                  );
+                }
               }
             },
             itemBuilder: (context) => [
@@ -147,9 +154,12 @@ class HomeScreen extends StatelessWidget {
                 value: 'builtin_netflix',
                 child: Text('Enable/Disable Built-in Netflix'),
               ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'check_updates',
-                child: Text('Check For Updates'),
+                enabled:
+                    !provider.isCheckingForUpdate &&
+                    !provider.isPreparingUpdate,
+                child: const Text('Check For Updates'),
               ),
             ],
             child: Container(
@@ -248,10 +258,31 @@ class _UpdateNotice extends StatelessWidget {
 
   const _UpdateNotice({required this.provider});
 
+  String get _status {
+    if (provider.isPreparingUpdate) {
+      final percent = provider.updatePercent;
+      if (provider.updateReady || percent == 100) return 'Verifying package…';
+      return percent == null ? 'Downloading…' : 'Downloading… $percent%';
+    }
+    final message = provider.updateMessage;
+    if (message != null) return message;
+    if (provider.updateReady) return 'Download verified. Ready to open.';
+    return 'Current version: ${provider.currentAppVersion}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    if (provider.isUpdateAvailable) {
+    if (provider.isUpdateAvailable && provider.updateCheckError == null) {
+      final package = provider.updatePackage;
+      final busy = provider.isCheckingForUpdate || provider.isPreparingUpdate;
+      final action = package == null
+          ? provider.openReleasesPage
+          : provider.prepareOrOpenUpdate;
+      var label = 'View release';
+      if (package != null) {
+        label = provider.updateReady ? package.openLabel : 'Download update';
+      }
       return Card(
         color: colorScheme.tertiaryContainer,
         child: ListTile(
@@ -264,12 +295,18 @@ class _UpdateNotice extends StatelessWidget {
             'Update available: ${provider.latestAppVersion}',
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
-          subtitle: Text(
-            'Current version: ${provider.currentAppVersion ?? 'unknown'}',
-          ),
-          trailing: TextButton(
-            onPressed: provider.openReleasesPage,
-            child: const Text('View release'),
+          subtitle: Text(_status),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (package != null)
+                IconButton(
+                  tooltip: 'View release notes',
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  onPressed: provider.openReleasesPage,
+                ),
+              TextButton(onPressed: busy ? null : action, child: Text(label)),
+            ],
           ),
         ),
       );
