@@ -18,6 +18,7 @@ import '../services/catalog_service.dart';
 import '../services/app_categories.dart' as categories;
 import '../services/scrcpy_service.dart';
 import '../services/device_file_parser.dart';
+import '../services/desktop_update.dart';
 import '../services/release_asset_selector.dart';
 import '../models/app_model.dart';
 import '../models/device_file_model.dart';
@@ -122,6 +123,13 @@ class AppProvider with ChangeNotifier {
   String? latestAppVersion;
   Uri latestReleasePageUrl = _openpeloReleasesPageUri;
   String? updateCheckError;
+  DesktopUpdate? _desktopUpdate;
+  DesktopPackage? get updatePackage => _desktopUpdate?.package;
+  File? _downloadedUpdate;
+  bool get updateReady => _downloadedUpdate != null;
+  bool isPreparingUpdate = false;
+  int? updatePercent;
+  String? updateMessage;
 
   AppProvider({
     AdbService? adbService,
@@ -151,7 +159,6 @@ class AppProvider with ChangeNotifier {
       _checkDevices();
     });
     _loadSaveLocation();
-    _loadCurrentAppVersion();
     checkForUpdates();
   }
 
@@ -242,7 +249,7 @@ class AppProvider with ChangeNotifier {
   }
 
   Future<void> checkForUpdates() async {
-    if (isCheckingForUpdate) return;
+    if (_disposed || isCheckingForUpdate || isPreparingUpdate) return;
 
     isCheckingForUpdate = true;
     updateCheckError = null;
@@ -278,6 +285,13 @@ class AppProvider with ChangeNotifier {
       }
 
       latestAppVersion = _normalizeVersion(resolvedLatest);
+      final update = DesktopUpdate.fromRelease(release, DesktopPackage.current);
+      if (update?.url != _desktopUpdate?.url ||
+          update?.checksum != _desktopUpdate?.checksum) {
+        _downloadedUpdate = null;
+        updateMessage = null;
+      }
+      _desktopUpdate = update;
       if (htmlUrl.isNotEmpty) {
         latestReleasePageUrl = Uri.parse(htmlUrl);
       }
@@ -286,19 +300,57 @@ class AppProvider with ChangeNotifier {
       _onLog(updateCheckError!, 'error');
     } finally {
       isCheckingForUpdate = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
-  Future<void> _loadCurrentAppVersion() async {
-    if (currentAppVersion != null) return;
-
+  Future<void> prepareOrOpenUpdate() async {
+    final update = _desktopUpdate;
+    if (_disposed ||
+        update == null ||
+        !isUpdateAvailable ||
+        isCheckingForUpdate ||
+        isPreparingUpdate ||
+        updateCheckError != null) {
+      return;
+    }
+    isPreparingUpdate = true;
+    updatePercent = null;
+    updateMessage = null;
+    notifyListeners();
     try {
-      currentAppVersion = await _getCurrentAppVersion();
+      final file = _downloadedUpdate;
+      if (file == null) {
+        _downloadedUpdate = await update.download(
+          (url, file) => _downloadToFile(
+            url,
+            file,
+            onBytes: (count) {
+              final percent = (100 * count ~/ update.size).clamp(0, 100);
+              if (!_disposed && updatePercent != percent) {
+                updatePercent = percent;
+                notifyListeners();
+              }
+            },
+          ),
+        );
+      } else if (!await update.matches(file)) {
+        _downloadedUpdate = null;
+        updateMessage = 'The downloaded package changed. Download it again.';
+      } else if (!_disposed) {
+        if (await launchUrl(file.uri, mode: LaunchMode.externalApplication)) {
+          updateMessage = update.package.instructions;
+        } else {
+          updateMessage =
+              'Could not open the update. You can open it at ${file.path}.';
+        }
+      }
     } catch (e) {
-      _onLog('Unable to read current app version: $e', 'error');
+      updateMessage = 'Update failed: $e';
+      _onLog(updateMessage!, 'error');
     } finally {
-      notifyListeners();
+      isPreparingUpdate = false;
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -701,19 +753,26 @@ class AppProvider with ChangeNotifier {
     return headers;
   }
 
-  Future<bool> _downloadToFile(Uri uri, File file) async {
+  Future<bool> _downloadToFile(
+    Uri uri,
+    File file, {
+    void Function(int)? onBytes,
+  }) async {
     if (uri.scheme.toLowerCase() != 'https') {
       _onLog('Refusing non-HTTPS download: $uri', 'error');
       return false;
     }
     final headers = _buildDownloadHeaders(uri);
-    final client = HttpClient();
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 30);
     client.userAgent = headers['User-Agent'];
     try {
       final request = await client.getUrl(uri);
       headers.forEach(request.headers.add);
       request.followRedirects = true;
-      final response = await request.close();
+      final response = await request.close().timeout(
+        const Duration(seconds: 30),
+      );
 
       if (response.redirects.any(
         (redirect) => redirect.location.scheme.toLowerCase() == 'http',
@@ -732,7 +791,18 @@ class AppProvider with ChangeNotifier {
       }
 
       final sink = file.openWrite();
-      await response.pipe(sink);
+      var count = 0;
+      try {
+        await sink.addStream(
+          response.timeout(const Duration(seconds: 60)).map((chunk) {
+            count += chunk.length;
+            onBytes?.call(count);
+            return chunk;
+          }),
+        );
+      } finally {
+        await sink.close();
+      }
       return true;
     } catch (e) {
       if (Platform.isWindows && _isWindowsTlsHandshakeError(e)) {
@@ -828,7 +898,7 @@ class AppProvider with ChangeNotifier {
       '--max-redirs',
       '5',
       '--max-time',
-      '30',
+      outputPath == null ? '30' : '600',
       '--proto',
       '=https',
       '--proto-redir',

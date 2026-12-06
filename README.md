@@ -262,9 +262,14 @@ Open **Tools** in the upper-right corner for these additional controls:
   Peloton features, choose **Restore Defaults**.
 - **Uninstall Peloton Apps:** choose which Peloton apps to remove. This is an
   advanced option; removing built-in apps can affect normal Peloton features.
-- **Check For Updates:** checks OpenPelo's GitHub releases. When a newer version
-  is found, the home screen shows **View Release**, which opens the release
-  page for download. A failed check offers **Retry**.
+- **Check For Updates** checks for a newer desktop release. Select **Download
+  update** on the home screen. OpenPelo verifies the package, then lets you
+  choose when to finish the update. On Windows, select **Open installer** and
+  follow Setup. On macOS, select **Open disk image**, quit OpenPelo, and drag
+  the app into Applications to replace it. On Linux, select **Open archive**,
+  quit OpenPelo, and extract the full bundle into your OpenPelo folder before
+  relaunching. **View release** opens the GitHub release when a verified
+  package is unavailable for your platform.
 
 ## Troubleshooting
 

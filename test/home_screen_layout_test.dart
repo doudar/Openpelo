@@ -6,9 +6,15 @@ import 'package:openpelo/models/device_resources.dart';
 import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/screens/home_screen.dart';
+import 'package:openpelo/services/desktop_update.dart';
 import 'package:openpelo/theme/app_theme.dart';
 import 'package:openpelo/widgets/log_panel.dart';
 import 'package:openpelo/widgets/app_list_widget.dart';
+
+class _UpdateProvider extends AppProvider {
+  @override
+  DesktopPackage get updatePackage => DesktopPackage.windows;
+}
 
 void main() {
   for (final scenario in [
@@ -24,7 +30,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final provider = AppProvider();
+      final provider = updateNotice ? _UpdateProvider() : AppProvider();
       addTearDown(provider.dispose);
       final device = DeviceModel(
         serial: 'demo',
@@ -81,6 +87,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      if (updateNotice) {
+        expect(find.text('Download update').hitTestable(), findsOneWidget);
+        expect(
+          find.byTooltip('View release notes').hitTestable(),
+          findsOneWidget,
+        );
+      }
       expect(
         find.byTooltip('Buy me a coffee (opens browser)').hitTestable(),
         findsOneWidget,
