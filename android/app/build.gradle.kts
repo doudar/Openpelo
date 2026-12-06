@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
@@ -20,17 +21,14 @@ val releaseKeystoreConfigured = listOf(
 ).all(keystoreProperties::containsKey)
 
 android {
+    packaging.resources.merges.add("META-INF/LICENSE.md")
     namespace = "com.doudar.openpelo"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = maxOf(37, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
     defaultConfig {
@@ -65,4 +63,14 @@ android {
 
 flutter {
     source = "../.."
+}
+
+kotlin {
+    compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+}
+
+dependencies {
+    implementation("com.flyfishxu:kadb:2.1.5")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.conscrypt:conscrypt-android:2.7.0")
 }

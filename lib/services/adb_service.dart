@@ -37,8 +37,14 @@ class AdbService {
 
   bool get isMobile => Platform.isAndroid || Platform.isIOS;
 
+  static const _android = MethodChannel('com.doudar.openpelo/adb');
+  bool get _usesDartClient => isMobile && !Platform.isAndroid;
+
+  Future<void> connectUsb() => _android.invokeMethod<void>('connectUsb');
+
   Future<void> init() async {
-    if (isMobile) {
+    if (Platform.isAndroid) return;
+    if (_usesDartClient) {
       onLog("Mobile Mode: Using native Dart ADB client.", 'info');
       // No binary extraction needed for mobile
       return;
@@ -141,7 +147,24 @@ class AdbService {
     Duration? timeout,
     bool logOutput = true,
   }) async {
-    if (isMobile) {
+    if (Platform.isAndroid) {
+      final reply = await _android.invokeMapMethod<String, dynamic>('command', {
+        'args': args,
+        'timeoutMs': timeout?.inMilliseconds,
+      });
+      if (reply == null) throw StateError('Missing Android ADB response');
+      final result = ProcessResult(
+        0,
+        reply['exitCode'] as int,
+        reply['stdout'] as String,
+        reply['stderr'] as String,
+      );
+      if (result.exitCode != 0 && !allowFailure) {
+        throw AdbCommandException(_argsForLog(args), result);
+      }
+      return result;
+    }
+    if (_usesDartClient) {
       // Mobile stub for unsupported methods called via raw runAdb
       return ProcessResult(
         0,
@@ -218,7 +241,7 @@ class AdbService {
   }
 
   Future<List<DeviceModel>> getConnectedDevices() async {
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp != null) {
         // Ping to verify
         try {
@@ -354,7 +377,7 @@ class AdbService {
 
     Map<String, String>? properties;
     try {
-      if (isMobile) {
+      if (_usesDartClient) {
         if (_connectedIp == null) return null;
         final output = await Adb.sendSingleCommand(
           'getprop',
@@ -420,7 +443,7 @@ class AdbService {
   }
 
   Future<String?> getDeviceAbi(String serial) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp == null) return null;
       return await Adb.sendSingleCommand(
         'getprop ro.product.cpu.abi',
@@ -447,7 +470,7 @@ class AdbService {
   Future<DeviceResources> getDeviceResources(String serial) async {
     try {
       String output;
-      if (isMobile) {
+      if (_usesDartClient) {
         if (_connectedIp == null || serial != '$_connectedIp:$_connectedPort') {
           return const DeviceResources();
         }
@@ -473,7 +496,7 @@ class AdbService {
   }
 
   Future<String?> getDeviceName(String serial) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp == null) return serial;
       final manufacturer = await Adb.sendSingleCommand(
         'getprop ro.product.manufacturer',
@@ -516,7 +539,7 @@ class AdbService {
   }
 
   Future<String> installApk(String serial, String apkPath) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp == null) return "Error: Not connected";
       try {
         onLog("Uploading and installing APK...", 'info');
@@ -611,7 +634,7 @@ class AdbService {
   }
 
   Future<String> uninstallPackage(String serial, String packageName) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp == null) return "Error: Not connected";
       final out = await Adb.sendSingleCommand(
         'pm uninstall $packageName',
@@ -636,7 +659,7 @@ class AdbService {
     String serial,
     String packageName,
   ) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp == null) return "Error: Not connected";
       final out = await Adb.sendSingleCommand(
         'pm uninstall --user 0 $packageName',
@@ -660,7 +683,7 @@ class AdbService {
   }
 
   Future<List<String>> listPackages(String serial) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp == null) return [];
       try {
         final output = await Adb.sendSingleCommand(
@@ -712,7 +735,7 @@ class AdbService {
   }
 
   Future<void> connectTcpIp(String serial) async {
-    if (isMobile) return; // Cannot switch mode from mobile client
+    if (_usesDartClient) return; // Cannot switch mode from mobile client
     await runAdbCommand([
       '-s',
       serial,
@@ -776,7 +799,7 @@ class AdbService {
 
   /// Enable wireless debugging quick settings tile on the device.
   Future<bool> enableWirelessDebugging(String serial) async {
-    if (isMobile) return false;
+    if (_usesDartClient) return false;
     try {
       // Get current QS tiles
       final result = await runAdbCommand([
@@ -831,7 +854,7 @@ class AdbService {
 
   /// Enable stay awake while charging.
   Future<bool> enableStayAwake(String serial) async {
-    if (isMobile) return false;
+    if (_usesDartClient) return false;
     try {
       await runAdbCommand([
         '-s',
@@ -854,7 +877,7 @@ class AdbService {
   /// Set the device display rotation.
   /// 0 = natural (portrait), 1 = 90° (landscape), 2 = 180°, 3 = 270° (landscape flipped)
   Future<bool> setRotation(String serial, int rotation) async {
-    if (isMobile) return false;
+    if (_usesDartClient) return false;
     try {
       // Disable auto-rotation so the fixed rotation takes effect
       await runAdbCommand([
@@ -888,7 +911,7 @@ class AdbService {
 
   /// Get the current display rotation value (0-3).
   Future<int> getRotation(String serial) async {
-    if (isMobile) return 0;
+    if (_usesDartClient) return 0;
     try {
       final result = await runAdbCommand([
         '-s',
@@ -907,7 +930,7 @@ class AdbService {
 
   /// Get whether auto-rotation (accelerometer) is enabled.
   Future<bool> getAutoRotation(String serial) async {
-    if (isMobile) return false;
+    if (_usesDartClient) return false;
     try {
       final result = await runAdbCommand([
         '-s',
@@ -926,7 +949,7 @@ class AdbService {
 
   /// Enable or disable auto-rotation (accelerometer).
   Future<bool> setAutoRotation(String serial, bool enabled) async {
-    if (isMobile) return false;
+    if (_usesDartClient) return false;
     try {
       await runAdbCommand([
         '-s',
@@ -989,7 +1012,7 @@ class AdbService {
     String mobileCommand, {
     required bool includeSystemApps,
   }) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp == null) return '';
       return await Adb.sendSingleCommand(
         mobileCommand,
@@ -997,9 +1020,6 @@ class AdbService {
         port: _connectedPort,
       );
     }
-
-    if (_adbPath == null) await init();
-    if (_adbPath == null) throw Exception("ADB not found");
 
     final shellArgs = includeSystemApps
         ? ['pm', 'list', 'packages', '-f']
@@ -1068,7 +1088,7 @@ class AdbService {
   }
 
   Future<String> _runShellCommandText(String serial, String command) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp == null) return '';
       return await Adb.sendSingleCommand(
         command,
@@ -1082,7 +1102,7 @@ class AdbService {
   }
 
   Future<String> _runShellCommandQuiet(String serial, String command) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp == null) return '';
       return await Adb.sendSingleCommand(
         command,
@@ -1090,9 +1110,6 @@ class AdbService {
         port: _connectedPort,
       );
     }
-
-    if (_adbPath == null) await init();
-    if (_adbPath == null) throw Exception("ADB not found");
 
     final result = await runAdbCommand(['-s', serial, 'shell', command]);
     return '${result.stdout}${result.stderr}';
@@ -1217,7 +1234,7 @@ class AdbService {
   }
 
   Future<Map<String, bool>> enableBuiltinNetflix(String serial) async {
-    if (isMobile) return {};
+    if (_usesDartClient) return {};
 
     final results = <String, bool>{};
     results['Find Netflix package'] = await _runShellStep(
@@ -1271,7 +1288,7 @@ class AdbService {
   }
 
   Future<Map<String, bool>> disableBuiltinNetflix(String serial) async {
-    if (isMobile) return {};
+    if (_usesDartClient) return {};
 
     final results = <String, bool>{};
     results['Re-enable Peloton OEM cleanup plugin'] = await _runShellStep(
@@ -1321,7 +1338,7 @@ class AdbService {
   /// Get installed launcher (home) apps on the device.
   /// Returns a list of maps with 'package', 'component', and 'label' keys.
   Future<List<Map<String, String>>> getInstalledLaunchers(String serial) async {
-    if (isMobile) return [];
+    if (_usesDartClient) return [];
     try {
       final result = await runAdbCommand([
         '-s',
@@ -1397,7 +1414,7 @@ class AdbService {
 
   /// Set the default HOME activity to the given launcher component.
   Future<bool> setDefaultLauncher(String serial, String component) async {
-    if (isMobile) return false;
+    if (_usesDartClient) return false;
     try {
       final result = await runAdbCommand([
         '-s',
@@ -1423,7 +1440,7 @@ class AdbService {
   /// Get the currently resolved default HOME activity component.
   /// Returns values like `com.example.launcher/.MainActivity`.
   Future<String?> getDefaultLauncherComponent(String serial) async {
-    if (isMobile) return null;
+    if (_usesDartClient) return null;
     try {
       final result = await runAdbCommand([
         '-s',
@@ -1456,7 +1473,7 @@ class AdbService {
 
   /// Open the app info / settings page for a specific package on the device.
   Future<bool> openAppSettings(String serial, String packageName) async {
-    if (isMobile) return false;
+    if (_usesDartClient) return false;
     try {
       await runAdbCommand([
         '-s',
@@ -1510,7 +1527,7 @@ class AdbService {
 
   /// Get the WiFi IP address of a connected device via its shell.
   Future<String?> getDeviceIp(String serial) async {
-    if (isMobile) return null;
+    if (_usesDartClient) return null;
     try {
       final result = await runAdbCommand([
         '-s',
@@ -1544,7 +1561,7 @@ class AdbService {
   }
 
   Future<void> connectWifi(String ip, {String port = '5555'}) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       // For mobile 'connect', checking connectivity is basically trying a command
       // Treat every explicit connect request as a new session, including a
       // reconnect to the same endpoint.
@@ -1567,15 +1584,19 @@ class AdbService {
 
     final result = await runAdbCommand(['connect', '$ip:$port']);
     final output = '${result.stdout}\n${result.stderr}'.toLowerCase();
-    if (output.contains('unable to connect') ||
-        output.contains('failed to connect') ||
-        output.contains('cannot connect')) {
+    if (!output
+        .split('\n')
+        .any(
+          (line) =>
+              line.trim() == 'connected to ${ip.toLowerCase()}:$port' ||
+              line.trim() == 'already connected to ${ip.toLowerCase()}:$port',
+        )) {
       throw AdbCommandException(['connect', '$ip:$port'], result);
     }
   }
 
   Future<void> pairDevice(String ip, String port, String code) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       throw UnsupportedError(
         'Pairing is not supported by the mobile ADB client.',
       );
@@ -1591,15 +1612,13 @@ class AdbService {
     if (isMobile) {
       // Use multicast_dns package
       final List<Map<String, String>> services = [];
+      final client = MDnsClient();
       try {
-        final MDnsClient client = MDnsClient();
+        if (Platform.isAndroid) {
+          await _android.invokeMethod<void>('multicast', true);
+        }
         await client.start();
 
-        // Look for _adb-tls-pairing._tcp.local and _adb._tcp.local ?
-        // Usually it is _adb-tls-pairing._tcp for Wireless Debugging (pairing port)
-        // And _adb._tcp for Connect port (if enabled via tcpip)
-
-        // Helper for lookup so we can run both
         Future<void> lookup(String type) async {
           await for (final PtrResourceRecord ptr
               in client.lookup<PtrResourceRecord>(
@@ -1626,12 +1645,16 @@ class AdbService {
 
         await Future.wait([
           lookup('_adb-tls-pairing._tcp.local'),
+          lookup('_adb-tls-connect._tcp.local'),
           lookup('_adb._tcp.local'),
         ]);
-
-        client.stop();
       } catch (e) {
         onLog("Mobile mDNS Error: $e", 'error');
+      } finally {
+        client.stop();
+        if (Platform.isAndroid) {
+          await _android.invokeMethod<void>('multicast', false);
+        }
       }
       return services;
     }
@@ -1748,7 +1771,7 @@ class AdbService {
   Future<void> takeScreenshot(String serial, String localPath) async {
     final remotePath = '/sdcard/screenshot.png';
 
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp == null) return;
       try {
         await Adb.sendSingleCommand(
@@ -1785,7 +1808,10 @@ class AdbService {
   }
 
   Future<Uint8List?> getScreenShotBytes(String serial) async {
-    if (isMobile) {
+    if (Platform.isAndroid) {
+      return _android.invokeMethod<Uint8List>('screenshot', serial);
+    }
+    if (_usesDartClient) {
       if (_connectedIp == null) return null;
       try {
         final tempDir = await getTemporaryDirectory();
@@ -1866,7 +1892,7 @@ class AdbService {
   Future<void> pullRecording(String serial, String localPath) async {
     final remotePath = '/sdcard/screenrecord.mp4';
 
-    if (isMobile) {
+    if (_usesDartClient) {
       if (_connectedIp == null) return;
       try {
         onLog("Downloading recording...", 'info');
@@ -1924,7 +1950,7 @@ class AdbService {
     String localPath,
     String remoteDir,
   ) async {
-    if (isMobile) {
+    if (_usesDartClient) {
       throw Exception("Uploading files is not supported on the mobile client.");
     }
     final remotePath = joinRemotePath(remoteDir, p.basename(localPath));
@@ -1964,7 +1990,7 @@ class AdbService {
   ) async {
     final temporaryPath = await _unusedLocalTransferPath(localPath);
     try {
-      if (isMobile) {
+      if (_usesDartClient) {
         if (_connectedIp == null) throw Exception("No device connected.");
         final success = await Adb.downloadFile(
           remotePath,

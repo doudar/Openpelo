@@ -14,6 +14,7 @@ class WirelessConnectScreen extends StatefulWidget {
 class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
   List<Map<String, String>> steps = [];
   bool _showForm = false;
+  String? _connectionResult;
 
   final TextEditingController _ipController = TextEditingController();
   final TextEditingController _pairPortController = TextEditingController();
@@ -93,12 +94,9 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
           return SimpleDialogOption(
             onPressed: () {
               _ipController.text = ip;
-              if (pairPort != null) {
-                _pairPortController.text = pairPort;
-              }
-              if (connectPort != null) {
-                _connectPortController.text = connectPort;
-              }
+              _codeController.clear();
+              _pairPortController.text = pairPort ?? '';
+              _connectPortController.text = connectPort ?? '';
               Navigator.pop(ctx);
             },
             child: Padding(
@@ -142,12 +140,19 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
 
   void _connect() async {
     final provider = Provider.of<AppProvider>(context, listen: false);
-    await provider.connectWireless(
+    setState(() => _connectionResult = null);
+    final message = await provider.connectWireless(
       _ipController.text.trim(),
       _pairPortController.text.trim(),
       _codeController.text.trim(),
       _connectPortController.text.trim(),
+      onPaired: () {
+        if (!mounted) return;
+        _pairPortController.clear();
+        _codeController.clear();
+      },
     );
+    if (mounted) setState(() => _connectionResult = message);
   }
 
   void _showPairViaUsbDialog() {
@@ -179,7 +184,9 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
                 "   (Settings → Developer Options → USB Debugging)",
               ),
               SizedBox(height: 8),
-              Text("3. Connect a USB cable from your computer to the Peloton"),
+              Text(
+                "3. Connect the target with a USB data cable. On an Android host, tap Connect USB on the home screen and grant access.",
+              ),
               SizedBox(height: 8),
               Text(
                 "4. Accept the \"Allow USB debugging\" prompt on the Peloton",
@@ -282,9 +289,8 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
           icon: Icon(Icons.error_outline, color: colorScheme.error, size: 48),
           title: const Text("Setup Failed"),
           content: const Text(
-            "Could not determine the device's WiFi IP address.\n\n"
-            "Make sure the device is connected to a WiFi network, "
-            "then try again.",
+            "Keep the cable connected and check that both devices are on the same Wi-Fi network. "
+            "The ADB activity log on the home screen shows the connection error.",
           ),
           actions: [
             TextButton(
@@ -458,7 +464,8 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
             decoration: const InputDecoration(
               labelText: "Connection Port (from main wireless settings)",
               border: OutlineInputBorder(),
-              helperText: "Usually different from pairing port",
+              helperText:
+                  "Leave blank to pair first, then enter the connection port.",
             ),
             keyboardType: TextInputType.number,
           ),
@@ -488,6 +495,7 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
           const SizedBox(height: 20),
           const Divider(),
           const Text("Status", style: TextStyle(fontWeight: FontWeight.bold)),
+          if (_connectionResult != null) Text(_connectionResult!),
           const SizedBox(height: 10),
           Consumer<AppProvider>(
             builder: (context, provider, _) {
@@ -510,7 +518,7 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
 
               return Column(
                 children: [
-                  if (!hasConnected)
+                  if (!hasConnected && _connectionResult == null)
                     Text(
                       provider.statusMessage,
                       textAlign: TextAlign.center,

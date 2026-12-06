@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
@@ -419,6 +421,12 @@ class _DeviceRail extends StatelessWidget {
               icon: const Icon(Icons.help_outline, size: 18),
               label: const Text('Setup guide'),
             ),
+            if (Platform.isAndroid)
+              OutlinedButton.icon(
+                onPressed: provider.isBusy ? null : provider.connectUsb,
+                icon: const Icon(Icons.usb, size: 18),
+                label: const Text('Connect USB'),
+              ),
             OutlinedButton.icon(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(

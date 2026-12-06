@@ -2,6 +2,10 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter { includeModule("com.github.Flyfish233", "spake2-java") }
+        }
     }
 }
 

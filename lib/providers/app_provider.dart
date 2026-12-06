@@ -677,6 +677,19 @@ class AppProvider with ChangeNotifier {
     await _checkDevices();
   }
 
+  Future<void> connectUsb() async {
+    _setBusy(true);
+    try {
+      await _adbService.connectUsb();
+      await _checkDevices();
+    } catch (error) {
+      statusMessage = '❌ ${error is PlatformException ? error.message : error}';
+      _onLog(statusMessage, 'error');
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   Future<String> _resolveDownloadUrl(AppModel app) async {
     try {
       final url = app.url;
@@ -1386,18 +1399,44 @@ class AppProvider with ChangeNotifier {
     }
   }
 
-  Future<void> connectWireless(
+  Future<String> connectWireless(
     String ip,
     String port,
     String code,
-    String connectionPort,
-  ) async {
+    String connectionPort, {
+    void Function()? onPaired,
+  }) async {
     _setBusy(true);
     try {
+      bool validPort(String value) {
+        final port = int.tryParse(value);
+        return port != null && port >= 1 && port <= 65535;
+      }
+
+      if (ip.isEmpty) {
+        throw const FormatException('Enter the target IP address.');
+      }
+      if (port.isNotEmpty || code.isNotEmpty) {
+        if (!validPort(port) || !RegExp(r'^[0-9]{6}$').hasMatch(code)) {
+          throw const FormatException(
+            'Enter the pairing port and six-digit code together.',
+          );
+        }
+      }
+      if ((connectionPort.isNotEmpty || code.isEmpty) &&
+          !validPort(connectionPort)) {
+        throw const FormatException(
+          'Enter the connection port from Wireless debugging, or 5555 for USB-enabled Wi-Fi.',
+        );
+      }
       if (code.isNotEmpty && port.isNotEmpty) {
         _onLog("Pairing with $ip:$port...", 'info');
         await _adbService.pairDevice(ip, port, code);
-        _onLog("Pairing command sent.", 'info');
+        _onLog("Pairing succeeded.", 'info');
+        onPaired?.call();
+        if (connectionPort.isEmpty) {
+          return 'Paired. Enter the connection port from the main Wireless debugging screen.';
+        }
       }
 
       _onLog("Connecting to $ip:$connectionPort...", 'info');
@@ -1407,8 +1446,10 @@ class AppProvider with ChangeNotifier {
       // Wait a bit and check devices
       await Future.delayed(const Duration(seconds: 2));
       await _checkDevices();
+      return 'Connected to $ip:$connectionPort.';
     } catch (e) {
       _onLog("Wireless connection failed: $e", 'error');
+      return 'Wireless connection failed: $e';
     } finally {
       _setBusy(false);
     }
@@ -1419,12 +1460,6 @@ class AppProvider with ChangeNotifier {
   Future<String?> enableWirelessViaUsb(String serial) async {
     _setBusy(true);
     try {
-      _onLog("Switching $serial to TCP/IP mode on port 5555...", 'info');
-      await _adbService.connectTcpIp(serial);
-
-      // Give the device a moment to restart in tcpip mode
-      await Future.delayed(const Duration(seconds: 2));
-
       _onLog("Querying device IP address...", 'info');
       final ip = await _adbService.getDeviceIp(serial);
       if (ip == null || ip.isEmpty) {
@@ -1434,6 +1469,11 @@ class AppProvider with ChangeNotifier {
         );
         return null;
       }
+
+      // Restarting adbd can immediately invalidate the USB session.
+      _onLog("Switching $serial to TCP/IP mode on port 5555...", 'info');
+      await _adbService.connectTcpIp(serial);
+      await Future.delayed(const Duration(seconds: 2));
 
       _onLog("Device IP: $ip. Connecting wirelessly...", 'info');
       await _adbService.connectWifi(ip, port: '5555');

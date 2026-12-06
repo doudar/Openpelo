@@ -1,5 +1,11 @@
 # Third-party notices
 
+## Android USB and wireless ADB
+
+The Android host uses [Kadb 2.1.5](https://github.com/flyfishxu/Kadb/tree/2.1.5)
+for USB and network ADB, and [Conscrypt](https://github.com/google/conscrypt)
+for TLS. Both are distributed under the Apache License, Version 2.0.
+
 ## scrcpy server 3.3.4
 
 OpenPelo bundles the unmodified `scrcpy-server-v3.3.4` Android server to power
