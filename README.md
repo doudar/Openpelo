@@ -29,12 +29,13 @@ with other Android tablets, phones, and TVs.
 
 ## Install a release
 
-Download the version for your computer from the
+Download the version for your device from the
 [GitHub Releases](../../releases) page:
 
 - Windows: `OpenPelo_Setup_Windows.exe`
 - macOS: `OpenPelo-macOS.dmg`
 - Linux: `OpenPelo-Linux.tar.gz`
+- Android: `OpenPelo-Android.apk`
 
 OpenPelo sets up its connection tools automatically the first time you open it.
 Linux releases link to the distribution's `libmpv` and `libepoxy` libraries.
@@ -45,10 +46,30 @@ The archive does not bundle those system libraries.
 
 ## Connect a device
 
+### On the Peloton tablet
+
+OpenPelo itself requires Android 7 (API 24) or later. For the first install,
+connect the tablet to OpenPelo on your computer, choose **OpenPelo** under
+**App stores**, and install the selected app. You can also download
+`OpenPelo-Android.apk` from [GitHub Releases](../../releases) and choose **Install local APK**.
+Open OpenPelo from the tablet's app launcher and select **This device**.
+
+Select compatible catalog apps and tap **Install or update selected**.
+On Android 8 and later, Android may ask you to enable **Allow from this
+source** for OpenPelo. Return to the app and confirm each installation.
+On Android 7, use the tablet's **Unknown sources** setting if required.
+Use **Refresh compatibility catalog** to check the configured sources again.
+Selecting an installed app lets Android apply a compatible update signed by
+the same publisher. A version-pinned catalog entry offers that version.
+
+For OpenPelo itself, choose **Tools → Check For Updates**, then **Download
+update** and **Install update** when a newer signed Android release is
+available. The tablet handles installation locally after the initial setup.
+
 ### From an Android phone or tablet
 
-Install a development APK built with `flutter build apk --debug`. OpenPelo
-appears on the host phone and connects to the Android device you want to manage.
+Install the release APK or a development build from `flutter build apk --debug`.
+Choose **Connected device** to manage another device from the host phone.
 
 - **USB** — Enable USB debugging on the target. Connect a data cable with the
   phone acting as the USB host (use an OTG adapter if needed). Tap **Connect

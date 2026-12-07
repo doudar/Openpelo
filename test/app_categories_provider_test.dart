@@ -40,6 +40,7 @@ void main() {
       provider.setAppSelected('FDroid', true);
       provider.setAppSelected('Grupetto', true);
       provider.setAppCategory('App stores');
+      expect(provider.visibleApps.map((app) => app.name), contains('OpenPelo'));
       expect(
         provider.visibleApps.every((app) => app.category == 'App stores'),
         isTrue,

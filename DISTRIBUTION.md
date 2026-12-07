@@ -55,6 +55,14 @@ that every `source.properties` reports the intended Platform-Tools revision.
 
 Android release builds are deliberately unsigned unless
 `android/key.properties` supplies `storeFile`, `storePassword`, `keyAlias`, and
-`keyPassword`. Never distribute an Android build signed with Flutter's debug
-key. Apple mobile distribution likewise requires a registered bundle ID and
-valid signing profile.
+`keyPassword`, or CI supplies the release keystore and credentials.
+Configure the GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`
+to publish `OpenPelo-Android.apk` on main releases. Keep the same signing key
+for subsequent versions. The workflow uses its increasing run number as the
+Android version code. The release job requires a verified APK signed with the
+release key. Pull requests and manual runs upload `OpenPelo-Android-CI.apk`
+as a workflow artifact, signed with a fresh test key for that run. Use a clean
+installation to test it on a device.
+
+Apple mobile distribution requires a registered bundle ID and valid signing profile.

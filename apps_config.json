@@ -146,6 +146,13 @@
       "asset_name": "app-universal-release.apk",
       "description": "Lightweight WebView browser with reading tools and page navigation.\nUses the device's Android System WebView."
     },
+    "OpenPelo": {
+      "category": "App stores",
+      "url": "https://api.github.com/repos/doudar/Openpelo/releases/latest",
+      "asset_name": "OpenPelo-Android.apk",
+      "package_id": "com.doudar.openpelo",
+      "description": "Browse the OpenPelo catalog and install compatible apps directly on your Android device."
+    },
     "Aurora Store": {
       "category": "App stores",
       "recommendation_id": "aurora-store",

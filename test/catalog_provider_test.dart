@@ -38,6 +38,40 @@ class PendingCatalog extends CatalogService {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'local catalog uses tablet capabilities without selecting an ADB device',
+    () async {
+      final catalog = PendingCatalog();
+      final provider = AppProvider(
+        configService: TestConfig(),
+        catalogService: catalog,
+      );
+      addTearDown(provider.dispose);
+      provider.localDevice = DeviceModel(
+        serial: 'local',
+        status: 'device',
+        transport: 'local',
+        apiLevel: 30,
+        supportedAbis: ['arm64-v8a'],
+      );
+      provider.setLocalTarget(true, remember: false);
+      expect(provider.selectedDevice, isNull);
+      expect(provider.catalogDevice, provider.localDevice);
+      await Future<void>.delayed(Duration.zero);
+      final app = AppModel(name: 'Tablet app', url: '', description: '')
+          .withProbe(
+            ApkMetadata(minSdk: 30, nativeAbis: ['arm64-v8a']),
+            'https://example.org/tablet.apk',
+          );
+      catalog.pending.single.complete(CatalogSnapshot({app.name: app}, {}));
+      await Future<void>.delayed(Duration.zero);
+      expect(provider.availableApps.keys, [app.name]);
+      provider.setLocalTarget(false, remember: false);
+      expect(provider.catalogDevice, isNull);
+      expect(provider.availableApps, isEmpty);
+    },
+  );
+
+  test(
     'device switch immediately clears and ignores stale catalog results',
     () async {
       final catalog = PendingCatalog();

@@ -19,12 +19,15 @@ void main() {
     'assets': DesktopPackage.values.map(asset).toList(),
   };
 
-  test('selects each official desktop package from the same release', () {
-    for (final package in DesktopPackage.values) {
-      expect(DesktopUpdate.fromRelease(release, package)!.package, package);
-    }
-    expect(DesktopUpdate.fromRelease(release, null), isNull);
-  });
+  test(
+    'selects the official Android and desktop assets from the same release',
+    () {
+      for (final package in DesktopPackage.values) {
+        expect(DesktopUpdate.fromRelease(release, package)!.package, package);
+      }
+      expect(DesktopUpdate.fromRelease(release, null), isNull);
+    },
+  );
 
   test('rejects incomplete metadata, wrong releases and foreign URLs', () {
     final windows = asset(DesktopPackage.windows);
