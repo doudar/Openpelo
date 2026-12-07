@@ -101,6 +101,7 @@ class AppProvider with ChangeNotifier {
 
   DeviceModel? selectedDevice;
   DeviceModel? _explicitUsbHelpTarget;
+  DeviceModel? _lastVerifiedUsbHelpPeloton;
   DeviceResources selectedDeviceResources = const DeviceResources();
   bool isRefreshingDeviceResources = false;
   String? _resourcesDeviceKey;
@@ -154,12 +155,13 @@ class AppProvider with ChangeNotifier {
   }
 
   Future<UsbDiagnostics> inspectUsbConnection() {
-    // A different Android device can be automatically selected when the
-    // Peloton is not yet authorized. Use it only if the user picked it.
+    // A previously authorized Peloton can drop out of the selected-device
+    // list while USB ADB is offline or waiting for approval. Its identity is
+    // only a target for fresh checks, not evidence of a current connection.
     final selected = selectedDevice;
-    final target = selected?.isPeloton == true
-        ? selected
-        : _explicitUsbHelpTarget;
+    final target =
+        _explicitUsbHelpTarget ??
+        (selected?.isPeloton == true ? selected : _lastVerifiedUsbHelpPeloton);
     return UsbDiagnosticsService(_adbService).inspect(target);
   }
 
@@ -527,8 +529,14 @@ class AppProvider with ChangeNotifier {
             );
           }
 
+          final selected = selectedDevice;
+          if (selected != null &&
+              selected.isPeloton &&
+              selected.status == 'device') {
+            _lastVerifiedUsbHelpPeloton = selected;
+          }
           _selectedDeviceIdentity =
-              selectedDevice?.identityKey ?? _selectedDeviceIdentity;
+              selected?.identityKey ?? _selectedDeviceIdentity;
           statusMessage = selectedDevice == null
               ? "Waiting for the selected device. You can select another device."
               : "✅ Connected to ${selectedDevice!.displayName}";
