@@ -12,6 +12,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/adb_service.dart';
+import '../services/usb_diagnostics.dart';
 import '../services/wireless_connection_manager.dart';
 import '../services/config_service.dart';
 import '../services/catalog_service.dart';
@@ -99,6 +100,8 @@ class AppProvider with ChangeNotifier {
   }
 
   DeviceModel? selectedDevice;
+  DeviceModel? _explicitUsbHelpTarget;
+  DeviceModel? _lastVerifiedUsbHelpPeloton;
   DeviceResources selectedDeviceResources = const DeviceResources();
   bool isRefreshingDeviceResources = false;
   String? _resourcesDeviceKey;
@@ -149,6 +152,17 @@ class AppProvider with ChangeNotifier {
         if (!_disposed) notifyListeners();
       },
     );
+  }
+
+  Future<UsbDiagnostics> inspectUsbConnection() {
+    // A previously authorized Peloton can drop out of the selected-device
+    // list while USB ADB is offline or waiting for approval. Its identity is
+    // only a target for fresh checks, not evidence of a current connection.
+    final selected = selectedDevice;
+    final target =
+        _explicitUsbHelpTarget ??
+        (selected?.isPeloton == true ? selected : _lastVerifiedUsbHelpPeloton);
+    return UsbDiagnosticsService(_adbService).inspect(target);
   }
 
   void init() {
@@ -515,8 +529,14 @@ class AppProvider with ChangeNotifier {
             );
           }
 
+          final selected = selectedDevice;
+          if (selected != null &&
+              selected.isPeloton &&
+              selected.status == 'device') {
+            _lastVerifiedUsbHelpPeloton = selected;
+          }
           _selectedDeviceIdentity =
-              selectedDevice?.identityKey ?? _selectedDeviceIdentity;
+              selected?.identityKey ?? _selectedDeviceIdentity;
           statusMessage = selectedDevice == null
               ? "Waiting for the selected device. You can select another device."
               : "✅ Connected to ${selectedDevice!.displayName}";
@@ -645,6 +665,7 @@ class AppProvider with ChangeNotifier {
 
   void selectDevice(DeviceModel device) {
     if (isBusy) return;
+    _explicitUsbHelpTarget = device;
     selectedDevice = device;
     _selectedDeviceIdentity = device.identityKey;
     statusMessage = "✅ Connected to ${device.displayName}";

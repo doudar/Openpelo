@@ -7,6 +7,7 @@ import '../widgets/log_panel.dart';
 import '../widgets/app_list_widget.dart';
 import '../widgets/file_manager_dialog.dart';
 import '../widgets/guide_dialog.dart';
+import '../widgets/usb_help_dialog.dart';
 import '../widgets/installed_app_manager_dialog.dart';
 import '../widgets/peloton_uninstaller_dialog.dart';
 import '../widgets/recessed_pane.dart';
@@ -215,7 +216,19 @@ class HomeScreen extends StatelessWidget {
                     provider.updateCheckError != null ||
                     provider.isCheckingForUpdate)
                   const SizedBox(height: 10),
-                _StatusBanner(message: statusText, isError: statusIsError),
+                _StatusBanner(
+                  message: statusText,
+                  isError: statusIsError,
+                  isConnected: provider.selectedDevice != null,
+                  onUsbHelp: Platform.isAndroid || Platform.isIOS
+                      ? null
+                      : () => showDialog<void>(
+                          context: context,
+                          builder: (_) => UsbHelpDialog(
+                            inspect: provider.inspectUsbConnection,
+                          ),
+                        ),
+                ),
                 const SizedBox(height: 12),
                 if (isDesktop)
                   Expanded(
@@ -662,18 +675,58 @@ class _StatusBanner extends StatelessWidget {
   final String message;
   final bool isError;
 
-  const _StatusBanner({required this.message, required this.isError});
+  final bool isConnected;
+  final VoidCallback? onUsbHelp;
+
+  const _StatusBanner({
+    required this.message,
+    required this.isError,
+    required this.isConnected,
+    this.onUsbHelp,
+  });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final foreground = isError ? colorScheme.error : AppColors.success;
+    final foreground = isError
+        ? colorScheme.error
+        : isConnected
+        ? AppColors.success
+        : colorScheme.onSurfaceVariant;
     final background = isError
         ? colorScheme.errorContainer
-        : AppColors.success.withValues(alpha: 0.10);
+        : isConnected
+        ? AppColors.success.withValues(alpha: 0.10)
+        : colorScheme.surfaceContainerLow;
 
+    const icon = Icon(Icons.usb, size: 18);
+    const label = Text('USB Help');
+    final buttonStyle = ButtonStyle(
+      visualDensity: VisualDensity.compact,
+      padding: WidgetStateProperty.all(
+        const EdgeInsets.symmetric(horizontal: 10),
+      ),
+    );
+    final action = onUsbHelp == null
+        ? null
+        : isConnected
+        ? OutlinedButton.icon(
+            onPressed: onUsbHelp,
+            style: buttonStyle,
+            icon: icon,
+            label: label,
+          )
+        : FilledButton.icon(
+            onPressed: onUsbHelp,
+            style: buttonStyle,
+            icon: icon,
+            label: label,
+          );
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: action == null ? 10 : 2,
+      ),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(8),
@@ -682,7 +735,11 @@ class _StatusBanner extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            isError ? Icons.error_outline : Icons.check_circle,
+            isError
+                ? Icons.error_outline
+                : isConnected
+                ? Icons.check_circle
+                : Icons.info_outline,
             color: foreground,
             size: 18,
           ),
@@ -697,6 +754,7 @@ class _StatusBanner extends StatelessWidget {
               ),
             ),
           ),
+          if (action != null) ...[const SizedBox(width: 8), action],
         ],
       ),
     );
