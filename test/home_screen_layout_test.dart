@@ -7,6 +7,7 @@ import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/screens/home_screen.dart';
 import 'package:openpelo/services/desktop_update.dart';
+import 'package:openpelo/services/usb_diagnostics.dart';
 import 'package:openpelo/theme/app_theme.dart';
 import 'package:openpelo/widgets/log_panel.dart';
 import 'package:openpelo/widgets/app_list_widget.dart';
@@ -16,7 +17,53 @@ class _UpdateProvider extends AppProvider {
   DesktopPackage get updatePackage => DesktopPackage.windows;
 }
 
+class _UsbHelpProvider extends AppProvider {
+  var checks = 0;
+  UsbAdbState adb = UsbAdbState.unauthorized;
+
+  @override
+  Future<UsbDiagnostics> inspectUsbConnection() async {
+    checks++;
+    return UsbDiagnostics(UsbDetection.confirmed, adb, isWindows: true);
+  }
+}
+
 void main() {
+  for (final width in [1100.0, 390.0]) {
+    testWidgets('USB Help opens from the home screen at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 850);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final provider = _UsbHelpProvider();
+      addTearDown(provider.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: provider,
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      final help = find.text('USB Help');
+      expect(help.hitTestable(), findsOneWidget);
+      await tester.tap(help);
+      await tester.pumpAndSettle();
+      expect(find.text('Approve on the tablet.'), findsOneWidget);
+      expect(find.text('Confirmed'), findsNWidgets(2));
+      expect(provider.checks, 1);
+
+      provider.adb = UsbAdbState.connected;
+      await tester.tap(find.text('Check again'));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirmed'), findsNWidgets(3));
+      expect(provider.checks, 2);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final scenario in [
     (const Size(1280, 900), 1.0, false),
     (const Size(1100, 770), 1.0, false),
@@ -72,7 +119,7 @@ void main() {
         provider.latestAppVersion = '1.0.77';
       }
       await tester.pumpWidget(
-        ChangeNotifierProvider.value(
+        ChangeNotifierProvider<AppProvider>.value(
           value: provider,
           child: MaterialApp(
             theme: AppTheme.light,
