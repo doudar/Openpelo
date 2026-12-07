@@ -31,6 +31,8 @@ String selectApkAssetName(
 }
 
 RegExp _globToRegExp(String pattern) {
-  final escaped = RegExp.escape(pattern).replaceAll(r'\*', '.*');
+  final escaped = RegExp.escape(
+    pattern,
+  ).replaceAll(r'\*', '.*').replaceAll(r'\{version\}', r'[0-9]+(?:\.[0-9]+)*');
   return RegExp('^$escaped\$', caseSensitive: false);
 }

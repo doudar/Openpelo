@@ -26,6 +26,19 @@ void main() {
     }
   });
 
+  test('NewPipe selects the standard APK when the release version changes', () {
+    final app = AppModel.fromJson('NewPipe', catalog['NewPipe']);
+    final alternate = 'NewPipe_v0.30.10_apksigner31.apk';
+    String select(List<String> names) => selectApkAssetName(
+      names,
+      exactName: app.assetName,
+      globPattern: app.assetPattern,
+    );
+
+    expect(select([alternate, 'NewPipe_v0.30.10.apk']), 'NewPipe_v0.30.10.apk');
+    expect(() => select([alternate]), throwsStateError);
+  });
+
   test(
     'Jellyfin selects only the mobile Libre release APK after an update',
     () {
