@@ -129,34 +129,36 @@ class HomeScreen extends StatelessWidget {
               }
             },
             itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'installed_apps',
-                child: Text('Installed App Manager'),
-              ),
-              const PopupMenuItem(
-                value: 'file_manager',
-                child: Text('File Manager'),
-              ),
-              const PopupMenuItem(
-                value: 'uninstall',
-                child: Text('Uninstall Peloton Apps'),
-              ),
-              const PopupMenuItem(
-                value: 'dev_options',
-                child: Text('Enable Developer Settings'),
-              ),
-              const PopupMenuItem(
-                value: 'default_launcher',
-                child: Text('Set Default Launcher'),
-              ),
-              const PopupMenuItem(
-                value: 'rotate_screen',
-                child: Text('Rotate Screen'),
-              ),
-              const PopupMenuItem(
-                value: 'builtin_netflix',
-                child: Text('Enable/Disable Built-in Netflix'),
-              ),
+              if (!provider.usingLocalDevice) ...[
+                const PopupMenuItem(
+                  value: 'installed_apps',
+                  child: Text('Installed App Manager'),
+                ),
+                const PopupMenuItem(
+                  value: 'file_manager',
+                  child: Text('File Manager'),
+                ),
+                const PopupMenuItem(
+                  value: 'uninstall',
+                  child: Text('Uninstall Peloton Apps'),
+                ),
+                const PopupMenuItem(
+                  value: 'dev_options',
+                  child: Text('Enable Developer Settings'),
+                ),
+                const PopupMenuItem(
+                  value: 'default_launcher',
+                  child: Text('Set Default Launcher'),
+                ),
+                const PopupMenuItem(
+                  value: 'rotate_screen',
+                  child: Text('Rotate Screen'),
+                ),
+                const PopupMenuItem(
+                  value: 'builtin_netflix',
+                  child: Text('Enable/Disable Built-in Netflix'),
+                ),
+              ],
               PopupMenuItem(
                 value: 'check_updates',
                 enabled:
@@ -197,7 +199,9 @@ class HomeScreen extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: provider.isBusy ? null : () => provider.refresh(),
-            tooltip: "Refresh Devices",
+            tooltip: provider.usingLocalDevice
+                ? 'Refresh catalog'
+                : 'Refresh Devices',
           ),
         ],
       ),
@@ -290,7 +294,10 @@ class _UpdateNotice extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     if (provider.isUpdateAvailable && provider.updateCheckError == null) {
       final package = provider.updatePackage;
-      final busy = provider.isCheckingForUpdate || provider.isPreparingUpdate;
+      final busy =
+          provider.isCheckingForUpdate ||
+          provider.isPreparingUpdate ||
+          (Platform.isAndroid && provider.isBusy);
       final action = package == null
           ? provider.openReleasesPage
           : provider.prepareOrOpenUpdate;
@@ -364,159 +371,189 @@ class _DeviceRail extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _SectionHeader(
-          icon: Icons.devices_outlined,
-          label: 'Connected device',
-        ),
-        const SizedBox(height: 6),
-        if (provider.devices.isNotEmpty)
-          DropdownButtonFormField<String>(
-            key: ValueKey(provider.selectedDevice?.serial),
-            initialValue: provider.selectedDevice?.serial,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Target device',
-              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        if (provider.localDevice != null) ...[
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: true, label: Text('This device')),
+              ButtonSegment(value: false, label: Text('Connected device')),
+            ],
+            selected: {provider.usingLocalDevice},
+            onSelectionChanged: provider.isBusy
+                ? null
+                : (values) => provider.setLocalTarget(values.single),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (provider.usingLocalDevice)
+          ListTile(
+            leading: const Icon(Icons.tablet_android),
+            title: Text(provider.localDevice!.name ?? 'This device'),
+            subtitle: Text(
+              'Android ${provider.localDevice!.androidVersion} · API ${provider.localDevice!.apiLevel}',
             ),
-            items: provider.devices
-                .map(
-                  (device) => DropdownMenuItem(
-                    value: device.serial,
-                    child: Text(
-                      device.displayName,
-                      overflow: TextOverflow.ellipsis,
+          )
+        else ...[
+          const _SectionHeader(
+            icon: Icons.devices_outlined,
+            label: 'Connected device',
+          ),
+          const SizedBox(height: 6),
+          if (provider.devices.isNotEmpty)
+            DropdownButtonFormField<String>(
+              key: ValueKey(provider.selectedDevice?.serial),
+              initialValue: provider.selectedDevice?.serial,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Target device',
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+              ),
+              items: provider.devices
+                  .map(
+                    (device) => DropdownMenuItem(
+                      value: device.serial,
+                      child: Text(
+                        device.displayName,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: provider.isBusy
+                  ? null
+                  : (serial) {
+                      if (serial == null) return;
+                      provider.selectDevice(
+                        provider.devices.firstWhere(
+                          (device) => device.serial == serial,
+                        ),
+                      );
+                    },
+            )
+          else
+            Text(
+              'No ADB devices detected.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          const SizedBox(height: 8),
+          DeviceCapabilitiesTile(
+            device: provider.selectedDevice,
+            resources: provider.selectedDeviceResources,
+            refreshing: provider.isRefreshingDeviceResources,
+            onRefresh: provider.isBusy || provider.isRefreshingDeviceResources
+                ? null
+                : () => provider.refreshDeviceResources(force: true),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final steps = await provider.loadGuide(
+                    'usb_debug_steps.json',
+                  );
+                  if (!context.mounted) return;
+                  showDialog(
+                    context: context,
+                    builder: (_) => GuideDialog(
+                      title: 'Developer Mode Guide',
+                      steps: steps,
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.help_outline, size: 18),
+                label: const Text('Setup guide'),
+              ),
+              if (Platform.isAndroid)
+                OutlinedButton.icon(
+                  onPressed: provider.isBusy ? null : provider.connectUsb,
+                  icon: const Icon(Icons.usb, size: 18),
+                  label: const Text('Connect USB'),
+                ),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const WirelessConnectScreen(),
+                  ),
+                ),
+                icon: const Icon(Icons.wifi_outlined, size: 18),
+                label: const Text('Wi-Fi ADB'),
+              ),
+            ],
+          ),
+          const Divider(height: 28),
+          const _SectionHeader(icon: Icons.perm_media_outlined, label: 'Media'),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: Tooltip(
+                  message: provider.saveLocation,
+                  child: Text(
+                    provider.saveLocation,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
                     ),
                   ),
-                )
-                .toList(),
-            onChanged: provider.isBusy
-                ? null
-                : (serial) {
-                    if (serial == null) return;
-                    provider.selectDevice(
-                      provider.devices.firstWhere(
-                        (device) => device.serial == serial,
-                      ),
-                    );
-                  },
-          )
-        else
-          Text(
-            'No ADB devices detected.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.folder_outlined),
+                onPressed: provider.openSaveLocation,
+                tooltip: 'Open save folder',
+              ),
+              IconButton(
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: provider.chooseSaveLocation,
+                tooltip: 'Change save folder',
+              ),
+            ],
           ),
-        const SizedBox(height: 8),
-        DeviceCapabilitiesTile(
-          device: provider.selectedDevice,
-          resources: provider.selectedDeviceResources,
-          refreshing: provider.isRefreshingDeviceResources,
-          onRefresh: provider.isBusy || provider.isRefreshingDeviceResources
-              ? null
-              : () => provider.refreshDeviceResources(force: true),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: () async {
-                final steps = await provider.loadGuide('usb_debug_steps.json');
-                if (!context.mounted) return;
-                showDialog(
-                  context: context,
-                  builder: (_) =>
-                      GuideDialog(title: 'Developer Mode Guide', steps: steps),
-                );
-              },
-              icon: const Icon(Icons.help_outline, size: 18),
-              label: const Text('Setup guide'),
-            ),
-            if (Platform.isAndroid)
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
               OutlinedButton.icon(
-                onPressed: provider.isBusy ? null : provider.connectUsb,
-                icon: const Icon(Icons.usb, size: 18),
-                label: const Text('Connect USB'),
+                onPressed: canUseDevice ? provider.takeScreenshot : null,
+                icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                label: const Text('Screenshot'),
               ),
-            OutlinedButton.icon(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const WirelessConnectScreen(),
+              OutlinedButton.icon(
+                onPressed: canUseDevice
+                    ? () => showDialog(
+                        context: context,
+                        builder: (_) => const ScreenMirrorDialog(),
+                      )
+                    : null,
+                icon: const Icon(Icons.desktop_windows_outlined, size: 18),
+                label: const Text('View'),
+              ),
+              OutlinedButton.icon(
+                onPressed: canUseDevice ? provider.toggleRecording : null,
+                icon: Icon(
+                  provider.isRecording ? Icons.stop : Icons.videocam_outlined,
+                  size: 18,
                 ),
+                label: Text(provider.isRecording ? 'Stop' : 'Record'),
+                style: provider.isRecording
+                    ? OutlinedButton.styleFrom(
+                        backgroundColor: colorScheme.errorContainer,
+                        foregroundColor: colorScheme.onErrorContainer,
+                      )
+                    : null,
               ),
-              icon: const Icon(Icons.wifi_outlined, size: 18),
-              label: const Text('Wi-Fi ADB'),
-            ),
-          ],
-        ),
-        const Divider(height: 28),
-        const _SectionHeader(icon: Icons.perm_media_outlined, label: 'Media'),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Expanded(
-              child: Tooltip(
-                message: provider.saveLocation,
-                child: Text(
-                  provider.saveLocation,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.folder_outlined),
-              onPressed: provider.openSaveLocation,
-              tooltip: 'Open save folder',
-            ),
-            IconButton(
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: provider.chooseSaveLocation,
-              tooltip: 'Change save folder',
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: canUseDevice ? provider.takeScreenshot : null,
-              icon: const Icon(Icons.camera_alt_outlined, size: 18),
-              label: const Text('Screenshot'),
-            ),
-            OutlinedButton.icon(
-              onPressed: canUseDevice
-                  ? () => showDialog(
-                      context: context,
-                      builder: (_) => const ScreenMirrorDialog(),
-                    )
-                  : null,
-              icon: const Icon(Icons.desktop_windows_outlined, size: 18),
-              label: const Text('View'),
-            ),
-            OutlinedButton.icon(
-              onPressed: canUseDevice ? provider.toggleRecording : null,
-              icon: Icon(
-                provider.isRecording ? Icons.stop : Icons.videocam_outlined,
-                size: 18,
-              ),
-              label: Text(provider.isRecording ? 'Stop' : 'Record'),
-              style: provider.isRecording
-                  ? OutlinedButton.styleFrom(
-                      backgroundColor: colorScheme.errorContainer,
-                      foregroundColor: colorScheme.onErrorContainer,
-                    )
-                  : null,
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -536,7 +573,7 @@ class _CatalogAndLog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final canInstall = provider.selectedDevice != null && !provider.isBusy;
+    final canInstall = provider.catalogDevice != null && !provider.isBusy;
     final appList = RecessedPane(
       child: AppListWidget(
         onInstallRecommended: canInstall
@@ -574,7 +611,7 @@ class _CatalogAndLog extends StatelessWidget {
                         )
                       : const Icon(Icons.refresh),
                   onPressed:
-                      provider.selectedDevice == null ||
+                      provider.catalogDevice == null ||
                           provider.isCheckingCatalog
                       ? null
                       : provider.refreshCatalog,
@@ -609,7 +646,9 @@ class _CatalogAndLog extends StatelessWidget {
                       : null,
                   icon: const Icon(Icons.download_outlined, size: 18),
                   label: Text(
-                    'Install selected (${provider.selectedAppCount})',
+                    provider.usingLocalDevice
+                        ? 'Install or update selected (${provider.selectedAppCount})'
+                        : 'Install selected (${provider.selectedAppCount})',
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.success,
@@ -630,10 +669,12 @@ class _CatalogAndLog extends StatelessWidget {
             const Divider(height: 28),
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: _SectionHeader(
                     icon: Icons.terminal_outlined,
-                    label: 'ADB activity',
+                    label: provider.usingLocalDevice
+                        ? 'Installation activity'
+                        : 'ADB activity',
                   ),
                 ),
                 TextButton.icon(

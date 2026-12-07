@@ -12,6 +12,11 @@ val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use(keystoreProperties::load)
+} else if (System.getenv("OPENPELO_KEYSTORE_FILE") != null) {
+    keystoreProperties.setProperty("storeFile", System.getenv("OPENPELO_KEYSTORE_FILE"))
+    keystoreProperties.setProperty("storePassword", System.getenv("ANDROID_STORE_PASSWORD"))
+    keystoreProperties.setProperty("keyAlias", System.getenv("ANDROID_KEY_ALIAS"))
+    keystoreProperties.setProperty("keyPassword", System.getenv("ANDROID_KEY_PASSWORD"))
 }
 val releaseKeystoreConfigured = listOf(
     "keyAlias",

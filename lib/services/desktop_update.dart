@@ -5,6 +5,11 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 enum DesktopPackage {
+  android(
+    'OpenPelo-Android.apk',
+    'Install update',
+    'Confirm the OpenPelo update in the Android installer.',
+  ),
   windows(
     'OpenPelo_Setup_Windows.exe',
     'Open installer',
@@ -27,6 +32,7 @@ enum DesktopPackage {
   final String instructions;
 
   static DesktopPackage? get current {
+    if (Platform.isAndroid) return android;
     if (Platform.isWindows) return windows;
     if (Platform.isMacOS) return macos;
     if (Platform.isLinux && Abi.current() == Abi.linuxX64) return linux;
@@ -96,8 +102,13 @@ class DesktopUpdate {
       await file.length() == size &&
       (await sha256.bind(file.openRead()).first).toString() == checksum;
 
-  Future<File> download(Future<bool> Function(Uri, File) downloadFile) async {
-    final directory = await Directory.systemTemp.createTemp('openpelo-update-');
+  Future<File> download(
+    Future<bool> Function(Uri, File) downloadFile, {
+    Future<Directory> Function()? createDirectory,
+  }) async {
+    final directory =
+        await (createDirectory?.call() ??
+            Directory.systemTemp.createTemp('openpelo-update-'));
     final file = File(p.join(directory.path, package.filename));
     try {
       if (!await downloadFile(url, file)) {

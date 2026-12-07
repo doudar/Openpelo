@@ -25,7 +25,7 @@ class _AppListWidgetState extends State<AppListWidget> {
     return Consumer<AppProvider>(
       builder: (context, provider, child) {
         if (provider.availableApps.isEmpty) {
-          final message = provider.selectedDevice == null
+          final message = provider.catalogDevice == null
               ? 'Select a device to check compatible applications.'
               : provider.isCheckingCatalog
               ? 'Checking APK metadata for this device…'
@@ -50,7 +50,7 @@ class _AppListWidgetState extends State<AppListWidget> {
                       )
                     else
                       Icon(
-                        provider.selectedDevice == null
+                        provider.catalogDevice == null
                             ? Icons.devices_other_outlined
                             : Icons.find_in_page_outlined,
                         color: colorScheme.onSurfaceVariant,
@@ -61,7 +61,7 @@ class _AppListWidgetState extends State<AppListWidget> {
                       textAlign: TextAlign.center,
                       style: TextStyle(color: colorScheme.onSurfaceVariant),
                     ),
-                    if (provider.selectedDevice != null &&
+                    if (provider.catalogDevice != null &&
                         !provider.isCheckingCatalog) ...[
                       const SizedBox(height: 10),
                       TextButton.icon(
@@ -160,9 +160,12 @@ class _AppListWidgetState extends State<AppListWidget> {
                         itemBuilder: (context, index) {
                           final app = apps[index];
                           final metadata = app.metadata;
+                          final version = provider.usingLocalDevice
+                              ? metadata?.versionName
+                              : null;
                           final compatibility = metadata == null
                               ? ''
-                              : 'API ${metadata.minSdk}+ · ${metadata.nativeAbis.isEmpty ? 'Any CPU' : metadata.nativeAbis.join(', ')}';
+                              : '${version == null ? '' : 'Version $version · '}API ${metadata.minSdk}+ · ${metadata.nativeAbis.isEmpty ? 'Any CPU' : metadata.nativeAbis.join(', ')}';
                           return CheckboxListTile(
                             contentPadding: const EdgeInsets.only(
                               left: 12,
