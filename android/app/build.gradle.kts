@@ -59,9 +59,11 @@ android {
 
     buildTypes {
         release {
-            // Produce an unsigned artifact unless key.properties configures a
-            // dedicated release key. Never publish a build signed with debug keys.
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = when {
+                releaseKeystoreConfigured -> signingConfigs.getByName("release")
+                System.getenv("OPENPELO_DEBUG_SIGNING") == "true" -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
 }
