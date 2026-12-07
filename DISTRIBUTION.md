@@ -53,16 +53,18 @@ that every `source.properties` reports the intended Platform-Tools revision.
 
 ## Mobile signing
 
-Android release builds are deliberately unsigned unless
-`android/key.properties` supplies `storeFile`, `storePassword`, `keyAlias`, and
-`keyPassword`, or CI supplies the release keystore and credentials.
-Configure the GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`,
+Main releases publish `OpenPelo-Android.apk`. Until `ANDROID_KEYSTORE_BASE64`
+is configured, CI signs it with the runner's Android debug key. Pull requests
+and manual runs also use debug signing and upload `OpenPelo-Android-CI.apk`.
+Each hosted runner can generate a different debug key. When the key changes,
+including the switch to the release key, users must uninstall the previous
+build before installing the new one. Uninstalling clears OpenPelo's local data.
+
+For updates in place, configure the GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`,
 `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`
-to publish `OpenPelo-Android.apk` on main releases. Keep the same signing key
-for subsequent versions. The workflow uses its increasing run number as the
-Android version code. The release job requires a verified APK signed with the
-release key. Pull requests and manual runs upload `OpenPelo-Android-CI.apk`
-as a workflow artifact, signed with a fresh test key for that run. Use a clean
-installation to test it on a device.
+and retain the same release key for future versions. CI verifies the APK signature
+before upload and uses the workflow run number as the Android version code.
+For local release signing, supply `storeFile`, `storePassword`, `keyAlias`,
+and `keyPassword` in `android/key.properties`.
 
 Apple mobile distribution requires a registered bundle ID and valid signing profile.

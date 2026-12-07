@@ -99,14 +99,15 @@ for the current source choices and limitations.
 ## Automated builds
 
 GitHub Actions formats, analyzes, and tests the project before building
-Windows, macOS, and Linux artifacts. Pull requests receive validation builds;
+Windows, macOS, Linux, and Android artifacts. Pull requests receive validation builds;
 the macOS app is ad-hoc signed to exercise packaging without release secrets.
 Trusted pushes to `main` use Developer ID signing and notarize the macOS DMG,
 bump the patch version, tag it, and publish a GitHub release.
 
 The Windows installer version is injected from `version.json` by the workflow.
-Mobile releases require their own signing configuration; Android release
-credentials belong in an untracked `android/key.properties` file.
+Android CI uses the runner's debug key until the release keystore is configured.
+See the [mobile signing guide](./DISTRIBUTION.md#mobile-signing) for the GitHub
+secrets and local signing configuration.
 
 ### macOS permissions and release verification
 

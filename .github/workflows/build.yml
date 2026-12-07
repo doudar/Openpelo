@@ -305,26 +305,22 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          : "${KEYSTORE:?Missing ANDROID_KEYSTORE_BASE64 release secret}"
-          : "${ANDROID_STORE_PASSWORD:?Missing Android store password}" "${ANDROID_KEY_ALIAS:?Missing Android key alias}" "${ANDROID_KEY_PASSWORD:?Missing Android key password}"
-          umask 077
-          export OPENPELO_KEYSTORE_FILE="$RUNNER_TEMP/openpelo.jks"
-          trap 'rm -f "$OPENPELO_KEYSTORE_FILE"' EXIT
-          printf '%s' "$KEYSTORE" | base64 --decode > "$OPENPELO_KEYSTORE_FILE"
+          if [[ -z "$KEYSTORE" ]]; then
+            echo "::notice::No Android release keystore configured. Signing the release APK with the runner's Android debug key."
+            export OPENPELO_DEBUG_SIGNING=true
+          else
+            : "${ANDROID_STORE_PASSWORD:?Missing Android store password}" "${ANDROID_KEY_ALIAS:?Missing Android key alias}" "${ANDROID_KEY_PASSWORD:?Missing Android key password}"
+            umask 077
+            export OPENPELO_KEYSTORE_FILE="$RUNNER_TEMP/openpelo.jks"
+            trap 'rm -f "$OPENPELO_KEYSTORE_FILE"' EXIT
+            printf '%s' "$KEYSTORE" | base64 --decode > "$OPENPELO_KEYSTORE_FILE"
+          fi
           flutter build apk --release --build-number="$GITHUB_RUN_NUMBER"
       - name: Build Android CI APK
         if: github.event_name != 'push' || github.ref != 'refs/heads/main'
         env:
-          ANDROID_KEY_ALIAS: openpelo-ci
-          ANDROID_STORE_PASSWORD: openpelo-ci
-          ANDROID_KEY_PASSWORD: openpelo-ci
-        run: |
-          export OPENPELO_KEYSTORE_FILE="$RUNNER_TEMP/openpelo-ci.p12"
-          trap 'rm -f "$OPENPELO_KEYSTORE_FILE"' EXIT
-          keytool -genkeypair -keystore "$OPENPELO_KEYSTORE_FILE" -storetype PKCS12 \
-            -storepass:env ANDROID_STORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" \
-            -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=OpenPelo CI'
-          flutter build apk --release --build-number="$GITHUB_RUN_NUMBER"
+          OPENPELO_DEBUG_SIGNING: 'true'
+        run: flutter build apk --release --build-number="$GITHUB_RUN_NUMBER"
       - name: Verify and stage APK
         run: |
           apk=build/app/outputs/flutter-apk/app-release.apk
