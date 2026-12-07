@@ -69,7 +69,9 @@ Applications are defined in `apps_config.json`:
   to release assets automatically.
 - `asset_name` is the preferred APK filename.
 - `asset_pattern` is an optional glob used when release filenames contain a
-  changing version. Ambiguous matches are rejected.
+  changing version. Use `{version}` to match a numeric version such as
+  `0.29.3` when a release also contains suffixed APK variants. Ambiguous
+  matches are rejected.
 - `package_id` is the optional Android application ID used when resolving an
   incompatible-signature reinstall.
 - `sha256` is an optional integrity checksum. Add it whenever the URL points

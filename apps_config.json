@@ -245,8 +245,8 @@
     "NewPipe": {
       "category": "Media & streaming",
       "url": "https://api.github.com/repos/TeamNewPipe/NewPipe/releases/latest",
-      "asset_name": "NewPipe_v0.28.8.apk",
-      "asset_pattern": "NewPipe_v*.apk",
+      "asset_name": "NewPipe_v0.29.3.apk",
+      "asset_pattern": "NewPipe_v{version}.apk",
       "description": "Lightweight YouTube/media client for Android - Privacy focused"
     },
     "SkyTubeLegacy": {
