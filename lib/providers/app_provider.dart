@@ -18,6 +18,7 @@ import '../services/usb_diagnostics.dart';
 import '../services/wireless_connection_manager.dart';
 import '../services/config_service.dart';
 import '../services/catalog_service.dart';
+import '../services/apk_probe_transport.dart';
 import '../services/app_categories.dart' as categories;
 import '../services/scrcpy_service.dart';
 import '../services/device_file_parser.dart';
@@ -25,11 +26,15 @@ import '../services/desktop_update.dart';
 import '../services/local_packages.dart';
 import '../services/catalog_download.dart';
 import '../models/app_model.dart';
+import '../models/apk_metadata.dart';
 import '../models/device_file_model.dart';
 import '../models/device_model.dart';
 import '../models/device_resources.dart';
 import '../models/installed_app_model.dart';
 import 'package:intl/intl.dart';
+
+typedef FileDownload =
+    Future<bool> Function(Uri url, File file, {void Function(int)? onBytes});
 
 class LogEntry {
   final String timestamp;
@@ -48,6 +53,7 @@ class AppProvider with ChangeNotifier {
   final ConfigService _configService;
   final CatalogService _catalogService;
   final LocalPackages _localPackages;
+  late final FileDownload _downloadFile;
   DeviceModel? localDevice;
   bool _usingLocalDevice = false;
   bool get usingLocalDevice => _usingLocalDevice;
@@ -143,6 +149,7 @@ class AppProvider with ChangeNotifier {
   DesktopPackage? get updatePackage => _desktopUpdate?.package;
   File? _downloadedUpdate;
   bool get updateReady => _downloadedUpdate != null;
+  bool updateRequiresReinstall = false;
   bool isPreparingUpdate = false;
   int? updatePercent;
   String? updateMessage;
@@ -152,10 +159,12 @@ class AppProvider with ChangeNotifier {
     ConfigService? configService,
     CatalogService? catalogService,
     LocalPackages? localPackages,
+    FileDownload? downloadFile,
   }) : _adbService = adbService ?? AdbService(onLog: (m, t) {}),
        _configService = configService ?? ConfigService(),
        _localPackages = localPackages ?? LocalPackages(),
        _catalogService = catalogService ?? CatalogService() {
+    _downloadFile = downloadFile ?? _downloadToFile;
     _wirelessConnections = WirelessConnectionManager(
       adb: _adbService,
       save: (data) async {
@@ -351,13 +360,9 @@ class AppProvider with ChangeNotifier {
       }
 
       latestAppVersion = _normalizeVersion(resolvedLatest);
-      final update = DesktopUpdate.fromRelease(release, DesktopPackage.current);
-      if (update?.url != _desktopUpdate?.url ||
-          update?.checksum != _desktopUpdate?.checksum) {
-        _downloadedUpdate = null;
-        updateMessage = null;
-      }
-      _desktopUpdate = update;
+      setAvailableUpdate(
+        DesktopUpdate.fromRelease(release, DesktopPackage.current),
+      );
       if (htmlUrl.isNotEmpty) {
         latestReleasePageUrl = Uri.parse(htmlUrl);
       }
@@ -370,10 +375,33 @@ class AppProvider with ChangeNotifier {
     }
   }
 
+  @protected
+  void setAvailableUpdate(DesktopUpdate? update) {
+    if (update?.url != _desktopUpdate?.url ||
+        update?.checksum != _desktopUpdate?.checksum) {
+      _downloadedUpdate = null;
+      updateRequiresReinstall = false;
+      updateMessage = null;
+    }
+    _desktopUpdate = update;
+  }
+
+  Future<void> _validateAndroidUpdate(File file) async {
+    final metadata = await _catalogService.probeService.inspectFile(file);
+    if (metadata.packageId != 'com.doudar.openpelo' ||
+        metadata.versionName != latestAppVersion) {
+      throw const FormatException(
+        'APK does not match the expected OpenPelo release.',
+      );
+    }
+    await _localPackages.checkUpdateSigner(file);
+  }
+
   Future<void> prepareOrOpenUpdate() async {
     final update = _desktopUpdate;
     if (_disposed ||
         update == null ||
+        updateRequiresReinstall ||
         (update.package == DesktopPackage.android && isBusy) ||
         !isUpdateAvailable ||
         isCheckingForUpdate ||
@@ -389,7 +417,7 @@ class AppProvider with ChangeNotifier {
       final file = _downloadedUpdate;
       if (file == null) {
         _downloadedUpdate = await update.download(
-          (url, file) => _downloadToFile(
+          (url, file) => _downloadFile(
             url,
             file,
             onBytes: (count) {
@@ -403,19 +431,15 @@ class AppProvider with ChangeNotifier {
           createDirectory: update.package == DesktopPackage.android
               ? _localPackages.stagingDirectory
               : null,
+          validatePackage: update.package == DesktopPackage.android
+              ? _validateAndroidUpdate
+              : null,
         );
       } else if (!await update.matches(file)) {
         _downloadedUpdate = null;
         updateMessage = 'The downloaded package changed. Download it again.';
       } else if (!_disposed) {
         if (update.package == DesktopPackage.android) {
-          final metadata = await _catalogService.probeService.inspectFile(file);
-          if (metadata.packageId != 'com.doudar.openpelo' ||
-              metadata.versionName != latestAppVersion) {
-            throw const FormatException(
-              'APK does not match the expected OpenPelo release.',
-            );
-          }
           final installed = await _localPackages.installStaged(file);
           updateMessage = installed
               ? 'OpenPelo update installed.'
@@ -430,6 +454,10 @@ class AppProvider with ChangeNotifier {
               'Could not open the update. You can open it at ${file.path}.';
         }
       }
+    } on PlatformException catch (e) {
+      updateRequiresReinstall = e.code == 'signing_conflict';
+      updateMessage = e.message ?? 'Could not prepare the OpenPelo update.';
+      _onLog([updateMessage!, ?e.details].join(' '), 'error');
     } catch (e) {
       updateMessage = 'Update failed: $e';
       _onLog(updateMessage!, 'error');
@@ -647,7 +675,9 @@ class AppProvider with ChangeNotifier {
     try {
       final sources = await _configService.loadApps();
       final catalog = await _catalogService.refresh(
-        sources.values,
+        target.transport == 'local' || _adbService.supportsSplitInstalls
+            ? sources.values
+            : sources.values.where((app) => app.splits.isEmpty),
         resolveUrl: CatalogResolver(_readRelease).resolve,
         force: force,
       );
@@ -765,6 +795,7 @@ class AppProvider with ChangeNotifier {
     app.name,
     app.url,
     app.resolvedDownloadUrl,
+    if (app.splits.isNotEmpty) app.splits,
     app.metadata?.toJson(),
   ]);
 
@@ -825,6 +856,9 @@ class AppProvider with ChangeNotifier {
       return false;
     }
     final headers = _buildDownloadHeaders(uri);
+    if (preferWindowsCurl(uri)) {
+      return _downloadToFileWithWindowsCurl(uri, file, headers: headers);
+    }
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 30);
     client.userAgent = headers['User-Agent'];
@@ -1112,78 +1146,81 @@ class AppProvider with ChangeNotifier {
     _setBusy(true);
 
     try {
+      installBatch:
       for (final app in appsToInstall) {
+        if (_disposed || catalogDevice != target) break;
         final download = app.resolvedDownloadUrl == null
             ? await CatalogResolver(_readRelease).resolve(app)
             : CatalogDownload(app.resolvedDownloadUrl!, sha256: app.sha256);
-        final downloadUri = Uri.parse(download.url);
+        final splits = app.splitsForDevice(target.installAbis);
         _onLog("Downloading ${app.name} from ${download.url}...", 'info');
         final local = target.transport == 'local';
-        final tempDir = local
-            ? await _localPackages.stagingDirectory()
-            : await getTemporaryDirectory();
+        final tempDir = await _localPackages.stagingDirectory();
         try {
-          // Ensure unique name or use package name to avoid conflicts/caching if needed
-          final filename = p.basename(
-            app.assetName ?? "${app.name.replaceAll(' ', '_')}.apk",
+          final files = <File>[];
+          final sources = [download, ...splits.values];
+          for (final (index, source) in sources.indexed) {
+            if (_disposed || catalogDevice != target) break installBatch;
+            final filename = index == 0
+                ? p.basename(app.assetName ?? 'base.apk')
+                : 'split-$index.apk';
+            final file = File(p.join(tempDir.path, filename));
+            final hash = index == 0
+                ? app.sha256 ?? source.sha256
+                : source.sha256;
+            if (!await _downloadFile(Uri.parse(source.url), file) ||
+                !await _validateDownloadedApk(file, hash)) {
+              continue installBatch;
+            }
+            files.add(file);
+          }
+          final metadata = await _checkApkForDevice(
+            files,
+            target,
+            expectedPackage: app.packageId,
+            splitNames: splits.keys,
           );
-          final apkPath = p.join(tempDir.path, filename);
-          final file = File(apkPath);
-          final ok = await _downloadToFile(downloadUri, file);
-          final isValid =
-              ok &&
-              await _validateDownloadedApk(file, app.sha256 ?? download.sha256);
-          if (isValid) {
-            if (!await _checkApkForDevice(
-              file,
-              target,
-              expectedPackage: app.packageId,
-            )) {
-              continue;
+          if (metadata == null) continue;
+          _onLog("Installing ${app.name}...", 'info');
+          if (local) {
+            final installed = files.length == 1
+                ? await _localPackages.installStaged(files.single)
+                : await _localPackages.installSplits(files);
+            if (!installed) {
+              _onLog('Installation canceled. Stopped at ${app.name}.', 'info');
+              break;
             }
-            _onLog("Installing ${app.name}...", 'info');
-            if (local) {
-              if (!await _localPackages.installStaged(file)) {
-                _onLog(
-                  'Installation canceled. Stopped at ${app.name}.',
-                  'info',
-                );
-                break;
-              }
-              installedCount++;
-              _onLog("Successfully installed ${app.name}", 'info');
-              continue;
-            }
-            String output = await _adbService.installApk(
-              target.serial,
-              apkPath,
-            );
+          } else {
+            Future<String> install() => files.length == 1
+                ? _adbService.installApk(target.serial, files.single.path)
+                : _adbService.installSplitApks(
+                    target.serial,
+                    files.map((file) => file.path).toList(),
+                  );
 
-            output = await _resolveInstallConflictIfNeeded(
-              output: output,
+            final output = await _resolveInstallConflictIfNeeded(
+              output: await install(),
               appName: app.name,
               packageHint: app.packageId,
               deviceSerial: target.serial,
               onConfirmReinstall: onConfirmReinstall,
-              retryInstall: () =>
-                  _adbService.installApk(target.serial, apkPath),
+              retryInstall: install,
             );
 
-            if (output.contains('Success')) {
-              installedCount++;
-              _onLog("Successfully installed ${app.name}", 'info');
-            } else {
+            if (output != 'Success') {
               _onLog("Error installing ${app.name}: $output", 'error');
+              continue;
             }
-          } else if (await file.exists()) {
-            await file.delete();
           }
+          installedCount++;
+          _onLog("Successfully installed ${app.name}", 'info');
+          await _applyNetflixFixesIfNeeded(metadata, target);
         } finally {
-          if (local) await tempDir.delete(recursive: true);
+          await tempDir.delete(recursive: true);
         }
       }
     } catch (e) {
-      _onLog("Installation failed: $e", 'error');
+      _logInstallFailure(e);
     } finally {
       _setBusy(false);
     }
@@ -1224,7 +1261,8 @@ class AppProvider with ChangeNotifier {
     _setBusy(true);
     try {
       final filename = p.basename(apkPath);
-      if (!await _checkApkForDevice(File(apkPath), target)) return false;
+      final metadata = await _checkApkForDevice([File(apkPath)], target);
+      if (metadata == null) return false;
       _onLog("Installing local APK: $filename", 'info');
       if (target.transport == 'local') {
         final installed = await _localPackages.installCopy(File(apkPath));
@@ -1234,6 +1272,7 @@ class AppProvider with ChangeNotifier {
               : 'Installation canceled.',
           'info',
         );
+        if (installed) await _applyNetflixFixesIfNeeded(metadata, target);
         return installed;
       }
       String output = await _adbService.installApk(target.serial, apkPath);
@@ -1247,28 +1286,62 @@ class AppProvider with ChangeNotifier {
         retryInstall: () => _adbService.installApk(target.serial, apkPath),
       );
 
-      if (output.contains('Success')) {
+      if (output == 'Success') {
         _onLog("Successfully installed local APK", 'info');
+        await _applyNetflixFixesIfNeeded(metadata, target);
         return true;
       } else {
         _onLog("Failed install: $output", 'error');
       }
     } catch (e) {
-      _onLog("Failed install: $e", 'error');
+      _logInstallFailure(e);
     } finally {
       _setBusy(false);
     }
     return false;
   }
 
-  Future<bool> _checkApkForDevice(
-    File file,
+  void _logInstallFailure(Object error) {
+    final reason = error is PlatformException
+        ? [error.message ?? error.code, ?error.details].join(' ')
+        : error.toString();
+    _onLog('Installation failed: $reason', 'error');
+  }
+
+  Future<void> _applyNetflixFixesIfNeeded(
+    ApkMetadata metadata,
+    DeviceModel target,
+  ) async {
+    bool isCurrent() => !_disposed && catalogDevice == target;
+    if (metadata.packageId != AdbService.netflixPackage || !isCurrent()) return;
+    if (target.transport == 'local') {
+      _onLog(
+        'Netflix fixes require ADB. If this tablet has the Peloton plugin, '
+            'connect from another device and use Tools → Enable/Disable Built-in Netflix.',
+        'info',
+      );
+      return;
+    }
+    // Keep the install target and the batch busy state through the plugin check.
+    try {
+      await _adbService.enableBuiltinNetflix(
+        target.serial,
+        isTargetCurrent: isCurrent,
+      );
+    } catch (e) {
+      _onLog('Netflix installed, but the Netflix fixes failed: $e', 'error');
+    }
+  }
+
+  Future<ApkMetadata?> _checkApkForDevice(
+    List<File> files,
     DeviceModel target, {
     String? expectedPackage,
+    Iterable<String> splitNames = const [],
   }) async {
     if (catalogDevice != target) {
       _onLog('Selected device changed. Installation canceled.', 'error');
-      return false;
+      return null;
     }
     final api = target.apiLevel;
     if (api == null) {
@@ -1276,35 +1349,39 @@ class AppProvider with ChangeNotifier {
         'Cannot check Android compatibility: device API level is unknown. Reconnect the device.',
         'error',
       );
-      return false;
+      return null;
     }
     try {
-      final metadata = await _catalogService.probeService.inspectFile(file);
+      final probe = _catalogService.probeService;
+      final metadata = splitNames.isEmpty
+          ? await probe.inspectFile(files.single)
+          : ApkMetadata.combine(expectedPackage!, splitNames, [
+              for (final file in files)
+                await probe.inspectFile(file, allowSplits: true),
+            ]);
       if (expectedPackage != null && metadata.packageId != expectedPackage) {
         _onLog('Downloaded APK does not match $expectedPackage.', 'error');
-        return false;
+        return null;
       }
-      final abis = target.supportedAbis.isNotEmpty
-          ? target.supportedAbis
-          : [if (target.abi != null) target.abi!];
+      final abis = target.installAbis;
       if (metadata.minSdk > api) {
         _onLog(
           'APK requires Android API ${metadata.minSdk}; selected device has API $api.',
           'error',
         );
-        return false;
+        return null;
       }
       if (!metadata.supportsDevice(api, abis)) {
         _onLog(
           'APK CPU architectures (${metadata.nativeAbis.join(', ')}) do not match the device (${abis.isEmpty ? 'unknown' : abis.join(', ')}).',
           'error',
         );
-        return false;
+        return null;
       }
-      return catalogDevice == target;
+      return !_disposed && catalogDevice == target ? metadata : null;
     } catch (error) {
       _onLog('Could not verify APK compatibility: $error', 'error');
-      return false;
+      return null;
     }
   }
 

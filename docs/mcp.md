@@ -88,7 +88,7 @@ installs, data loss, network changes, captures, transfers and raw activity.
 | --- | --- |
 | `connect_usb`, `select_device`, `connect_wireless`, `enable_wifi_via_usb` | Refresh authorized USB devices, select a tablet, pair or connect on a private IPv4 network, or verify Wi-Fi via USB. |
 | `preview_report`, `developer_settings`, `builtin_netflix` | Open the report for optional export, enable a developer option, or enable Netflix support or restore defaults. |
-| `install_catalog_app`, `install_catalog_batch`, `install_local_apk` | Install exact compatible names or choose a local APK in OpenPelo. Signature conflicts keep the existing installation. |
+| `install_catalog_app`, `install_catalog_batch`, `install_local_apk` | Install exact compatible names or choose a local APK in OpenPelo. Signature conflicts keep the existing installation. After a successful Netflix install, OpenPelo applies the Netflix fixes if the Peloton plugin is present. This disables the plugin and can hide other overlays. |
 | `launch_app`, `open_app_settings`, `force_stop_app`, `export_apps` | Launch, inspect, stop or export installed apps. |
 | `clear_app_data`, `uninstall_app`, `uninstall_peloton_package` | Erase user-app data or remove one app. The Peloton tool checks its filtered list again and can fall back to removal for user 0. |
 | `set_launcher`, `set_rotation` | Choose an installed Home component, a quarter-turn value or auto-rotation. |

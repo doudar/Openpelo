@@ -63,6 +63,10 @@ the same publisher. A version-pinned catalog entry offers that version.
 For OpenPelo itself, choose **Tools → Check For Updates**, then **Download
 update** and **Install update** when a newer signed Android release is
 available. The tablet handles installation locally after the initial setup.
+If the update uses a different signing key, OpenPelo shows **View release**
+instead. Android requires a fresh install in that case. Uninstalling OpenPelo
+clears its local data, so save anything you need and make sure you have a
+way to reinstall from another device first. OpenPelo never uninstalls itself.
 
 ### From an Android phone or tablet
 
@@ -184,14 +188,20 @@ refresh button, without rechecking the app catalog.
 4. To install an APK you already have, click **Install local APK** and choose
    the `.apk` file on your computer.
 
-**Recommended** opens by default and includes SmartSpin2k, Grupetto, Material
-Files, Lawnchair, Aurora Store, Moonlight, and Google Text-to-Speech when
-compatible and available.
+**Recommended** opens by default and includes SmartSpin2k, Grupetto, AfferFree,
+Material Files, Lawnchair, Aurora Store, Moonlight, and Google Text-to-Speech
+when compatible and available.
 **Install all recommended** installs the apps shown in that category, without
 including other checked apps or changing your selections. Only one version of
 each app is recommended: the preferred catalog build when compatible, otherwise
 the available legacy build. Other categories are Fitness, Launchers, App stores,
 Browsers, Files, Media & streaming, and Accessibility.
+
+[AfferFree](https://github.com/doudar/AfferFree) shares live
+metrics from a Peloton Bike, Bike+ or Tread with compatible Android apps.
+Open it once after installation so it can start on boot. The experimental
+build uses a temporary signing key. If an update uses a different key, you'll
+need to uninstall the previous version first, which removes its local data.
 
 Google Text-to-Speech uses Google-signed APKs from the Open GApps archive, pinned
 to a 2022 ARM64 build (Android 6.0+) and a legacy v3.16.6 ARM build (Android 4.4+).
@@ -207,6 +217,21 @@ verified files compatible with the selected device. APKs without native librarie
 are architecture independent. A 32-bit APK is offered on a 64-bit device only
 when Android reports support for its 32-bit ABI. Selecting another device updates
 the list.
+
+**Media & streaming** includes Netflix, Paramount+, NBC, PBS and Hulu. These
+are [specific mobile releases](docs/streaming-sources.md) from Aptoide. OpenPelo
+checks each download against its saved SHA-256 hash and installs any required
+APK files together. Sign-in and playback can depend on your subscription,
+region and device certification. Playback on Peloton is untested.
+
+**Netflix** installs over ADB automatically apply the same fixes as **Tools →
+Enable/Disable Built-in Netflix** when OpenPelo finds the Peloton plugin on the
+tablet. OpenPelo exempts Netflix from battery optimization, allows background
+activity and foreground services, and disables the plugin. Other Peloton
+overlays may disappear. Use **Restore Defaults** in the same tool to undo
+these changes. If Netflix is already installed, you can run the tool directly.
+Android’s **This device** installer lacks ADB permissions, so use the tool
+from a connected computer or Android device in that case.
 
 **Firefox** follows Mozilla's stable Android release for ARM64 and ARM32. The
 catalog shows the first compatible build. Archived Firefox ESR 68.11 is a

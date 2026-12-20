@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:openpelo/models/apk_metadata.dart';
+import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/services/apk_probe_service.dart';
 import 'package:openpelo/services/apk_archive_reader.dart';
 
@@ -39,12 +40,113 @@ void main() {
     expect(result.metadata.supportsDevice(24, ['arm64-v8a']), isTrue);
     expect(result.metadata.supportsDevice(23, ['arm64-v8a']), isFalse);
     expect(result.metadata.supportsDevice(24, ['armeabi-v7a']), isFalse);
-    expect(ranges.first, 'bytes=0-0');
+    expect(ranges, ['bytes=0-0', 'bytes=0-${apk.length - 1}']);
     expect(ranges.every((range) => range.startsWith('bytes=')), isTrue);
     expect(ApkProbeResult.fromJson(result.toJson()).metadata.nativeAbis, [
       'arm64-v8a',
     ]);
   });
+
+  test('combines a pinned catalog set and selects one device ABI', () async {
+    final files = {
+      'base': _apk(_manifest(24, requiredTypes: 'base__abi,base__density')),
+      for (final abi in ['arm64-v8a', 'armeabi-v7a'])
+        ApkMetadata.abiSplitName(abi): _apk(
+          _manifest(
+            null,
+            split: ApkMetadata.abiSplitName(abi),
+            type: 'base__abi',
+          ),
+          nativeAbi: abi,
+        ),
+      'config.mdpi': _apk(
+        _manifest(26, split: 'config.mdpi', type: 'base__density'),
+      ),
+    };
+    final hash = 'ab' * 32;
+    final app = AppModel(
+      name: 'Example',
+      description: '',
+      url: 'https://example.org/base',
+      packageId: 'org.example.app',
+      sha256: hash,
+      splits: {
+        for (final name in files.keys.skip(1))
+          name: CatalogDownload('https://example.org/$name', sha256: hash),
+      },
+    );
+    final service = ApkProbeService(
+      client: MockClient((request) async {
+        final file = files[request.url.pathSegments.single]!;
+        final last = request.headers['Range'] == 'bytes=0-0'
+            ? 0
+            : file.length - 1;
+        return http.Response.bytes(
+          file.sublist(0, last + 1),
+          206,
+          headers: {'content-range': 'bytes 0-$last/${file.length}'},
+        );
+      }),
+    );
+    final uri = Uri.parse(app.url);
+    final result = await service.probeCatalog(app, uri);
+    final probed = app.withProbe(result.metadata, app.url);
+    expect(result.metadata.minSdk, 26);
+    expect(result.metadata.nativeAbis, ['arm64-v8a', 'armeabi-v7a']);
+    expect(result.metadata.supportsDevice(25, ['arm64-v8a']), isFalse);
+    expect(result.metadata.supportsDevice(30, ['x86']), isFalse);
+    expect(probed.splitsForDevice(['arm64-v8a', 'armeabi-v7a']).keys, [
+      'config.arm64_v8a',
+      'config.mdpi',
+    ]);
+    expect(probed.splitsForDevice(['armeabi-v7a']).keys, [
+      'config.armeabi_v7a',
+      'config.mdpi',
+    ]);
+    await expectLater(service.probe(uri), throwsFormatException);
+    for (final bad in [
+      _manifest(
+        24,
+        split: 'config.mdpi',
+        type: 'base__density',
+        versionCode: 2,
+      ),
+      _manifest(
+        24,
+        split: 'config.mdpi',
+        type: 'base__density',
+        package: 'other.app',
+      ),
+      _manifest(24, split: 'config.en', type: 'base__density'),
+      _manifest(24, split: 'config.mdpi'),
+    ]) {
+      files['config.mdpi'] = _apk(bad);
+      await expectLater(service.probeCatalog(app, uri), throwsFormatException);
+    }
+  });
+
+  test(
+    'retries a closed connection once without dropping range checks',
+    () async {
+      var calls = 0;
+      final service = ApkProbeService(
+        client: MockClient((request) async {
+          expect(request.headers['Range'], 'bytes=0-0');
+          if (++calls == 1) {
+            throw http.ClientException(
+              'Connection closed before full header was received',
+            );
+          }
+          return http.Response('', 403);
+        }),
+      );
+      await expectLater(
+        service.probe(Uri.parse('https://example.org/a.apk')),
+        throwsA(isA<ApkProbeException>()),
+      );
+      expect(calls, 2);
+    },
+  );
 
   test('no native libraries means universal architecture', () async {
     final universal = _apk(_manifest(21), deflateManifest: true);
@@ -130,7 +232,7 @@ void main() {
   test(
     'rejects split APK rather than reporting universal compatibility',
     () async {
-      final bytes = _apk(_manifest(24, split: true));
+      final bytes = _apk(_manifest(24, split: 'config.arm64_v8a'));
       expect(
         readApkMetadata(
           (start, length) async => bytes.sublist(start, start + length),
@@ -199,17 +301,30 @@ class StreamingClient extends http.BaseClient {
       handler(request);
 }
 
-Uint8List _manifest(int? minSdk, {bool utf8Pool = true, bool split = false}) {
+Uint8List _manifest(
+  int? minSdk, {
+  bool utf8Pool = true,
+  String? split,
+  String type = '',
+  String requiredTypes = '',
+  int versionCode = 1,
+  String package = 'org.example.app',
+}) {
   final strings = [
     'manifest',
     'package',
     'versionName',
     'uses-sdk',
     'minSdkVersion',
-    'org.example.app',
+    package,
     '1.2.3',
     'split',
-    'config.arm64',
+    split ?? '',
+    'versionCode',
+    'splitTypes',
+    type,
+    'requiredSplitTypes',
+    requiredTypes,
   ];
   final stringData = BytesBuilder();
   final offsets = <int>[];
@@ -243,7 +358,10 @@ Uint8List _manifest(int? minSdk, {bool utf8Pool = true, bool split = false}) {
   final root = _element(0, [
     _attribute(1, raw: 5),
     _attribute(2, raw: 6),
-    if (split) _attribute(7, raw: 8),
+    if (split != null) _attribute(7, raw: 8),
+    _attribute(9, integer: versionCode),
+    if (type.isNotEmpty) _attribute(10, raw: 11),
+    if (requiredTypes.isNotEmpty) _attribute(12, raw: 13),
   ]);
   final sdk = minSdk == null
       ? Uint8List(0)

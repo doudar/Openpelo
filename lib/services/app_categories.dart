@@ -3,6 +3,7 @@ import '../models/app_model.dart';
 const recommendedAppIds = <String>[
   'smartspin2k',
   'grupetto',
+  'afferfree',
   'material-files',
   'lawnchair',
   'aurora-store',

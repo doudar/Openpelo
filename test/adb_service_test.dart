@@ -70,12 +70,70 @@ void main() {
     );
   });
 
+  group('split APK install', () {
+    const paths = [
+      '/cache/Streaming app/base.apk',
+      '/cache/Streaming app/config.arm64_v8a.apk',
+      '/cache/Streaming app/config.en.apk',
+    ];
+
+    test('sends one install session without downgrade flags', () async {
+      final adb = InstallAdb([ProcessResult(1, 0, 'Success\r\n', '')]);
+      expect(await adb.installSplitApks('usb123', paths), 'Success');
+      expect(adb.commands, [
+        ['-s', 'usb123', 'install-multiple', '-r', ...paths],
+      ]);
+    });
+
+    test(
+      'preserves install errors without retrying individual files',
+      () async {
+        const failure = 'Failure [INSTALL_FAILED_VERSION_DOWNGRADE]';
+        final adb = InstallAdb([ProcessResult(1, 1, '', failure)]);
+        expect(await adb.installSplitApks('usb123', paths), failure);
+        expect(adb.commands, hasLength(1));
+      },
+    );
+
+    test(
+      'rejects missing splits, duplicate names and flags before ADB',
+      () async {
+        final adb = InstallAdb([]);
+        for (final invalid in [
+          [paths.first],
+          [paths.first, '/other/base.apk'],
+          [paths.first, '-d', paths.last],
+        ]) {
+          await expectLater(
+            adb.installSplitApks('usb123', invalid),
+            throwsArgumentError,
+          );
+        }
+        expect(adb.commands, isEmpty);
+      },
+    );
+  });
+
   group('desktop APK install', () {
     const apk = '/cache/Moonlight release.apk';
     const banner = 'Performing Streamed Install\r\n';
     const failure = 'adb: failed to install $apk:';
     const flags = ['-r', '-d', '-g', '-t'];
     final blankFailure = ProcessResult(1, 1, banner, '$failure \r\n');
+
+    test(
+      'requires a successful exit and a complete ADB success line',
+      () async {
+        final adb = InstallAdb([
+          ProcessResult(1, 0, '${banner}Success\r\n', ''),
+          ProcessResult(1, 1, 'Success', ''),
+          ProcessResult(1, 0, '', 'adb: failed to install /Success/app.apk'),
+        ]);
+        expect(await adb.installApk('usb123', apk), 'Success');
+        expect(await adb.installApk('usb123', apk), isNot('Success'));
+        expect(await adb.installApk('usb123', apk), isNot('Success'));
+      },
+    );
 
     test('retries a blank streamed failure and logs the outcome', () async {
       final adb = InstallAdb([

@@ -17,6 +17,15 @@
       "package_id": "com.spop.poverlay",
       "description": "Sends bike data via BLE and provides a data metrics overlay"
     },
+    "AfferFree": {
+      "category": "Fitness",
+      "recommendation_id": "afferfree",
+      "url": "https://api.github.com/repos/doudar/AfferFree/releases/latest",
+      "asset_name": "AfferFree-0.3.0-test-key.apk",
+      "asset_pattern": "AfferFree-{version}-test-key.apk",
+      "package_id": "org.afferfree",
+      "description": "Experimental service that shares live Peloton Bike, Bike+ and Tread metrics with compatible apps.\nOpen once after installation to enable startup on boot. Updates may require reinstalling because this build uses a temporary signing key."
+    },
     "OpenRide": {
       "category": "Fitness",
       "recommendation_id": "openride",
@@ -223,6 +232,110 @@
       "url": "https://ftp.mozilla.org/pub/mobile/releases/68.11.0/android-api-16/en-US/fennec-68.11.0.en-US.android-arm.apk",
       "asset_name": "fennec-68.11.0.en-US.android-arm.apk",
       "description": "Archived Firefox ESR 68.11 for older ARM devices. No longer receives security updates. Avoid signing in or entering sensitive information."
+    },
+    "Netflix": {
+      "category": "Media & streaming",
+      "url": "https://pool.apk.aptoide.com/appupdater/com-netflix-mediaclient-74920-78036812-c0d72149f26c8fe8212e44c91ca912b3.apk",
+      "asset_name": "com.netflix.mediaclient.apk",
+      "package_id": "com.netflix.mediaclient",
+      "sha256": "9d99061ffdf226506f70c9bf3fb7b3b2be70a806186be7d2d149eee607c7acbe",
+      "splits": {
+        "config.arm64_v8a": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-netflix-mediaclient-74920-78036812-683f1589698480b87b4fac51481c7b4b-config-arm64-v8a.apk",
+          "sha256": "4c4127cbde310ab02f51e1104550eb4b7de8bfd3f1992390240dd0d7839dae7b"
+        },
+        "config.armeabi_v7a": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-netflix-mediaclient-74920-78036812-983ee92cbdf76d5098877ce50361e0ea-config-armeabi-v7a.apk",
+          "sha256": "661dd237c898070231320c4f234450740c43a93ff9bafd4c6c745fabd981147c"
+        },
+        "config.mdpi": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-netflix-mediaclient-74920-78036812-afa3368801b08a6b5e540aa1342fbb0b-config-mdpi.apk",
+          "sha256": "32be63b4d1bdf38aa19a2abb69dc5c91747205b224d1e65c26fdb4e4748b72e1"
+        },
+        "config.en": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-netflix-mediaclient-74920-78036812-0bb95e31b21f234a14317b33bc3592e6-config-en.apk",
+          "sha256": "143d9ee73b6997f063c7ab3258f5c8ed470acf62ba98ee40bfa8cb9f4f3e13d6"
+        }
+      },
+      "description": "After an ADB install, OpenPelo disables the Peloton plugin if present and applies Netflix background settings. Other Peloton overlays may disappear. If Netflix is already installed, try Tools → Enable/Disable Built-in Netflix first.\nPublisher-signed APKs from Aptoide. Playback on Peloton is untested."
+    },
+    "Paramount+": {
+      "category": "Media & streaming",
+      "url": "https://pool.apk.aptoide.com/appupdater/com-cbs-app-420000464-74376003-04258427c57c998132e0ddbfca011f94.apk",
+      "asset_name": "com.cbs.app.apk",
+      "package_id": "com.cbs.app",
+      "sha256": "175576f37818d37169f6eadc8a5be5893f1bf3b7023e13ccf073161a836e78c7",
+      "splits": {
+        "config.arm64_v8a": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-cbs-app-420000464-74376003-8a913de2ac6a175867ec47a43b9bbdc8-config-arm64-v8a.apk",
+          "sha256": "04f86913edf636224aa636f019c818a3a91ec372de120cf92cc91179425d2bc7"
+        },
+        "config.armeabi_v7a": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-cbs-app-420000464-74376003-d91771723f6bacef86c7c17f609055e0-config-armeabi-v7a.apk",
+          "sha256": "8620f13c884906a8f87416cb86936e74cb06f37940023f13c0d4d412fb3f4560"
+        },
+        "config.mdpi": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-cbs-app-420000464-74376003-de91acf8a9a8b28adb999332aecf6d8f-config-mdpi.apk",
+          "sha256": "ee93d0d72614f2cb222418dc2728a65c45a92a7fa5373168af10cba61082ff7f"
+        }
+      },
+      "description": "Watch Paramount+ shows, movies and live sports with a US subscription.\nPublisher-signed APKs from Aptoide. Playback on Peloton is untested."
+    },
+    "NBC": {
+      "category": "Media & streaming",
+      "url": "https://pool.apk.aptoide.com/appupdater/com-nbcuni-nbc-2000008686-76357805-6d56f3095355b53a3d8b7fde386886c9.apk",
+      "asset_name": "com.nbcuni.nbc.apk",
+      "package_id": "com.nbcuni.nbc",
+      "sha256": "3b41f0ee0eadf043054ed8a6692ce8ed7a23a5f31d751409894f93da2e4abff9",
+      "splits": {
+        "config.arm64_v8a": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-nbcuni-nbc-2000008686-76357805-242405a8bfec8c180d87afc16de9f579-config-arm64-v8a.apk",
+          "sha256": "1c87f42a6daf4fbf017854099a6f3d03ed21935b872d7bb790defa3917571b78"
+        },
+        "config.armeabi_v7a": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-nbcuni-nbc-2000008686-76357805-2b93fe67013a7af8c1cdfb72b70fec3a-config-armeabi-v7a.apk",
+          "sha256": "8c3cf1d8a882e98cab7d1d85118698485588292434167b93b71f8f8f29a6857c"
+        },
+        "config.mdpi": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-nbcuni-nbc-2000008686-76357805-3ac37372a820f6ba2268504528702318-config-mdpi.apk",
+          "sha256": "5da8f0c3836b3e7d3d8869e0934c09158e6f6194fa543acc960c6d8475a10d6e"
+        }
+      },
+      "description": "Watch NBC shows and live TV in the US. Some content requires a TV provider login.\nPublisher-signed APKs from Aptoide. Playback on Peloton is untested."
+    },
+    "PBS": {
+      "category": "Media & streaming",
+      "url": "https://pool.apk.aptoide.com/appupdater/com-pbs-video-515785-75725782-a92ccb2e60283ce02d4a729e9de626cf.apk",
+      "asset_name": "com.pbs.video.apk",
+      "package_id": "com.pbs.video",
+      "sha256": "58b6c444a8f06737852a9e3a788c80c106ad2ceb8ac1f93ed786e781bb4fae60",
+      "splits": {
+        "config.arm64_v8a": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-pbs-video-515785-75725782-ea132c403d0c376a3b950268b901702d-config-arm64-v8a.apk",
+          "sha256": "2171f38e2cd357aea67ab8fc6d59bc7e6844b3f842b5441faa526ce59cce7ba7"
+        },
+        "config.armeabi_v7a": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-pbs-video-515785-75725782-5d5c54ee7d088fd93462f5b3dd54ed21-config-armeabi-v7a.apk",
+          "sha256": "8b6ce876e10bc565e731150462f6fb8725c7c3fa39178721ce9757c8b85200c1"
+        },
+        "config.mdpi": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-pbs-video-515785-75725782-2e3c9193067f3d77ced0a75255100e70-config-mdpi.apk",
+          "sha256": "38830cddfe42c6bd258b4f8cbda95453b93fb5e31b76b3d4784c6665ea6922fe"
+        },
+        "config.en": {
+          "url": "https://pool.apk.aptoide.com/appupdater/com-pbs-video-515785-75725782-86a52770191e4af6a2b4c397ad2d1d81-config-en.apk",
+          "sha256": "dd86935fd760c14b109d46166037a6c4bce3e597046aef36a0c0c25889768674"
+        }
+      },
+      "description": "Watch PBS shows, documentaries and local stations in the US. Some titles require PBS Passport.\nPublisher-signed APKs from Aptoide. Playback on Peloton is untested."
+    },
+    "Hulu": {
+      "category": "Media & streaming",
+      "url": "https://pool.apk.aptoide.com/appupdater/com-hulu-plus-60010334-77805995-bbb5aa5e8486ca1104b01ecdd4b7df55.apk",
+      "asset_name": "com.hulu.plus.apk",
+      "package_id": "com.hulu.plus",
+      "sha256": "e30e83fae2275eb9c38f46e00053f812abfa909db72843aa437c075dc249a735",
+      "description": "Stream shows and movies with a US Hulu subscription.\nPublisher-signed APK from Aptoide. Playback on Peloton is untested."
     },
     "Plex": {
       "category": "Media & streaming",

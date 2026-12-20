@@ -327,6 +327,40 @@ void main() {
     },
   );
   test(
+    'MCP discloses the plugin change when Netflix could be installed',
+    () async {
+      await start(control: true);
+      final prompts = <String>[];
+      approve = (action, _) async {
+        prompts.add(action);
+        return false;
+      };
+      app.availableApps = {
+        'Video': AppModel(
+          name: 'Video',
+          description: '',
+          url: '',
+          packageId: 'com.netflix.mediaclient',
+        ),
+        'Other': AppModel(name: 'Other', description: '', url: ''),
+      };
+      await call('install_catalog_app', {'serial': 'a', 'name': 'Other'});
+      await call('install_catalog_app', {'serial': 'a', 'name': 'Video'});
+      await call('install_catalog_batch', {
+        'serial': 'a',
+        'names': ['Video', 'Other'],
+      });
+      await call('install_local_apk', {'serial': 'a'});
+      expect(prompts, hasLength(4));
+      expect(prompts.first, isNot(contains('Netflix')));
+      expect(
+        prompts.skip(1),
+        everyElement(contains('disables the Peloton plugin')),
+      );
+      expect(app.actions, isEmpty);
+    },
+  );
+  test(
     'batch installs require compatible names and never consent to removing a conflict',
     () async {
       await start(control: true);

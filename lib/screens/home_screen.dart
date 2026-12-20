@@ -340,7 +340,9 @@ class _UpdateNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     if (provider.isUpdateAvailable && provider.updateCheckError == null) {
-      final package = provider.updatePackage;
+      final package = provider.updateRequiresReinstall
+          ? null
+          : provider.updatePackage;
       final busy =
           provider.isCheckingForUpdate ||
           provider.isPreparingUpdate ||

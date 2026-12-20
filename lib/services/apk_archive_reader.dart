@@ -7,9 +7,12 @@ import 'apk_manifest_reader.dart';
 
 typedef ApkReadRange = Future<Uint8List> Function(int start, int length);
 
-/// Reads only the ZIP directory and AndroidManifest.xml. ZIP64 and split APKs
-/// are deliberately unsupported; callers must treat that as unknown metadata.
-Future<ApkMetadata> readApkMetadata(ApkReadRange read, int fileLength) async {
+/// Split APKs are only allowed when verifying a complete catalog set.
+Future<ApkMetadata> readApkMetadata(
+  ApkReadRange read,
+  int fileLength, {
+  bool allowSplits = false,
+}) async {
   if (fileLength < 22) throw const FormatException('APK is too short');
   const maxDirectory = 8 * 1024 * 1024;
   const maxManifest = 4 * 1024 * 1024;
@@ -136,12 +139,10 @@ Future<ApkMetadata> readApkMetadata(ApkReadRange read, int fileLength) async {
   if (_crc32(xml) != manifest.crc32) {
     throw const FormatException('Android manifest checksum mismatch');
   }
-  final manifestInfo = readAndroidManifest(xml);
-  return ApkMetadata(
-    minSdk: manifestInfo.minSdk,
+  return readAndroidManifest(
+    xml,
+    allowSplits: allowSplits,
     nativeAbis: abis.toList()..sort(),
-    packageId: manifestInfo.packageId,
-    versionName: manifestInfo.versionName,
   );
 }
 

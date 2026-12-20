@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
 import '../models/apk_metadata.dart';
+import '../models/app_model.dart';
 import 'apk_archive_reader.dart';
 import 'apk_probe_transport.dart';
 
@@ -69,7 +71,38 @@ class ApkProbeService {
     if (_ownsClient) _client.close();
   }
 
-  Future<ApkProbeResult> probe(Uri uri, {ApkProbeResult? previous}) async {
+  Future<ApkProbeResult> probeCatalog(
+    AppModel app,
+    Uri uri, {
+    ApkProbeResult? previous,
+  }) async {
+    if (app.splits.isEmpty) return probe(uri, previous: previous);
+    app.validateSplitSources();
+    // A validator for the base alone cannot establish that the splits exist.
+    final parts = [
+      for (final url in [
+        uri,
+        ...app.splits.values.map((s) => Uri.parse(s.url)),
+      ])
+        await probe(url, allowSplits: true),
+    ];
+    return ApkProbeResult(
+      metadata: ApkMetadata.combine(
+        app.packageId!,
+        app.splits.keys,
+        parts.map((p) => p.metadata).toList(),
+        allowAbiAlternatives: true,
+      ),
+      contentLength: parts.fold(0, (total, part) => total + part.contentLength),
+      resolvedUrl: parts.first.resolvedUrl,
+    );
+  }
+
+  Future<ApkProbeResult> probe(
+    Uri uri, {
+    ApkProbeResult? previous,
+    bool allowSplits = false,
+  }) async {
     if (uri.scheme != 'https') {
       throw const ApkProbeException('APK URL must use HTTPS');
     }
@@ -105,20 +138,34 @@ class ApkProbeService {
     final total = first.total;
     final etag = first.etag;
     final lastModified = first.lastModified;
+    // The ZIP footer often already contains the directory. Read ahead a
+    // bounded amount so the manifest header, name and data can share a GET.
+    var window = first.bytes;
+    var offset = 0;
     Future<Uint8List> read(int start, int length) async {
-      if (start == 0 && length == 1) return first.bytes;
+      final relative = start - offset;
+      if (relative >= 0 && relative + length <= window.length) {
+        return Uint8List.sublistView(window, relative, relative + length);
+      }
+      final size = math.max(length, math.min(16 * 1024, total - start));
       final part = await _fetchRange(
         uri,
         start,
-        length,
+        size,
         expectedTotal: total,
         etag: etag,
         lastModified: lastModified,
       );
-      return part.bytes;
+      offset = start;
+      window = part.bytes;
+      return Uint8List.sublistView(window, 0, length);
     }
 
-    final metadata = await readApkMetadata(read, total);
+    final metadata = await readApkMetadata(
+      read,
+      total,
+      allowSplits: allowSplits,
+    );
     return ApkProbeResult(
       metadata: metadata,
       etag: etag,
@@ -129,24 +176,28 @@ class ApkProbeService {
   }
 
   /// Rechecks a downloaded or user-selected APK without loading it into RAM.
-  Future<ApkMetadata> inspectFile(File file) async {
+  Future<ApkMetadata> inspectFile(File file, {bool allowSplits = false}) async {
     final handle = await file.open();
     try {
       final length = await handle.length();
       if (length > _maxFileLength) {
         throw const ApkProbeException('APK exceeds ZIP inspection limit');
       }
-      return await readApkMetadata((start, count) async {
-        if (start < 0 || count < 0 || start + count > length) {
-          throw const FormatException('APK range is outside the file');
-        }
-        await handle.setPosition(start);
-        final data = await handle.read(count);
-        if (data.length != count) {
-          throw const FormatException('APK changed during inspection');
-        }
-        return Uint8List.fromList(data);
-      }, length);
+      return await readApkMetadata(
+        (start, count) async {
+          if (start < 0 || count < 0 || start + count > length) {
+            throw const FormatException('APK range is outside the file');
+          }
+          await handle.setPosition(start);
+          final data = await handle.read(count);
+          if (data.length != count) {
+            throw const FormatException('APK changed during inspection');
+          }
+          return Uint8List.fromList(data);
+        },
+        length,
+        allowSplits: allowSplits,
+      );
     } finally {
       await handle.close();
     }
@@ -233,7 +284,7 @@ class ApkProbeService {
       if (uri.scheme != 'https') {
         throw const ApkProbeException('APK redirect must use HTTPS');
       }
-      final request = http.Request(method, uri)
+      http.Request request() => http.Request(method, uri)
         ..followRedirects = false
         ..headers.addAll({
           'User-Agent': 'Mozilla/5.0 OpenPelo/1.0',
@@ -244,10 +295,23 @@ class ApkProbeService {
             'Referer': 'https://teslacoilapps.com/',
         })
         ..headers.addAll(headers);
-      final response = await sendApkProbeRequest(
+      Future<http.StreamedResponse> send() => sendApkProbeRequest(
         _client,
-        request,
+        request(),
+        useSystemClient: _ownsClient && preferWindowsCurl(uri),
       ).timeout(_timeout);
+      http.StreamedResponse response;
+      try {
+        response = await send();
+      } on http.ClientException catch (error) {
+        // A CDN can retire the pooled connection between two range reads.
+        // Retry once only if the server closed before sending a response.
+        if (!error.message.contains('Connection closed before full header')) {
+          rethrow;
+        }
+        await Future<void>.delayed(const Duration(seconds: 1));
+        response = await send();
+      }
       if (response.statusCode == 301 ||
           response.statusCode == 302 ||
           response.statusCode == 303 ||

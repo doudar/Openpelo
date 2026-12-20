@@ -28,7 +28,8 @@ Future<void> main(List<String> args) async {
         final uri = Uri.parse(download.url);
         record['expectedSha256'] = app.sha256 ?? download.sha256;
         record['download'] = uri.toString();
-        final result = await probe.probe(uri);
+        if (app.splits.isNotEmpty) record['splits'] = app.splits;
+        final result = await probe.probeCatalog(app, uri);
         record['metadata'] = result.metadata.toJson();
         record['bytes'] = result.contentLength;
         final mismatch = app.packageMismatch(result.metadata);

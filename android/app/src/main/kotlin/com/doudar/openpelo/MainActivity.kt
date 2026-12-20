@@ -31,6 +31,6 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (!packages.onResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
+        if (!packages.onResult(requestCode)) super.onActivityResult(requestCode, resultCode, data)
     }
 }

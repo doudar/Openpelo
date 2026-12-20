@@ -27,6 +27,27 @@ void main() {
     expect(app.recommendationPriority, 0);
   });
 
+  test('split installations require pinned HTTPS sources for every APK', () {
+    final pin = 'ab' * 32;
+    AppModel app(String? basePin, String url, String? splitPin) => AppModel(
+      name: 'Example',
+      url: 'https://example.org/base.apk',
+      description: '',
+      packageId: 'org.example.app',
+      sha256: basePin,
+      splits: {'config.mdpi': CatalogDownload(url, sha256: splitPin)},
+    );
+    const url = 'https://example.org/density.apk';
+    for (final invalid in [
+      app(null, url, pin),
+      app(pin, url, null),
+      app(pin, url, 'abc'),
+      app(pin, 'http://example.org/density.apk', pin),
+    ]) {
+      expect(invalid.validateSplitSources, throwsFormatException);
+    }
+  });
+
   test('probe result preserves catalog classification fields', () {
     final app = AppModel.fromJson('Example', {
       'url': 'https://example.com',

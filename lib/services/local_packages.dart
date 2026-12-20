@@ -30,8 +30,39 @@ class LocalPackages {
     return root.createTemp('apk-');
   }
 
+  Future<void> checkUpdateSigner(File file) async {
+    final compatible = await _channel.invokeMethod<bool>(
+      'checkUpdateSigner',
+      file.path,
+    );
+    if (compatible == false) {
+      throw PlatformException(
+        code: 'signing_conflict',
+        message:
+            'This update uses a different signing key. Android requires a fresh install. '
+            'Uninstalling OpenPelo clears its local data.',
+      );
+    }
+    if (compatible == null) {
+      throw PlatformException(
+        code: 'install',
+        message: 'Android could not check the update signing key.',
+      );
+    }
+  }
+
   Future<bool> installStaged(File file) async =>
       await _channel.invokeMethod<bool>('install', file.path) ?? false;
+
+  /// Install the base APK (first) and its splits in one Android session.
+  /// The caller owns the staging directory until Android returns a result.
+  Future<bool> installSplits(List<File> files) async {
+    if (files.length < 2) {
+      throw ArgumentError('A base APK and at least one split are required.');
+    }
+    final paths = files.map((file) => file.path).toList(growable: false);
+    return await _channel.invokeMethod<bool>('installSplits', paths) ?? false;
+  }
 
   // Keep the original when the APK belongs to the picker or update cache.
   Future<bool> installCopy(File file) async {

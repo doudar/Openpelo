@@ -12,9 +12,7 @@ class CatalogSnapshot {
   Map<String, AppModel> forDevice(DeviceModel device) {
     final api = device.apiLevel;
     if (api == null) return {};
-    final abis = device.supportedAbis.isNotEmpty
-        ? device.supportedAbis
-        : [if (device.abi != null) device.abi!];
+    final abis = device.installAbis;
     // Only explicitly grouped variants are exclusive. QZ builds, for
     // example, share a package but serve different pieces of equipment.
     final groups = <String>{};
@@ -44,6 +42,14 @@ class CatalogService {
   CatalogService({ApkProbeService? probeService, DateTime Function()? now})
     : probeService = probeService ?? ApkProbeService(),
       _now = now ?? DateTime.now;
+
+  String _cacheKeyFor(AppModel app) => jsonEncode([
+    app.url,
+    app.assetName,
+    app.assetPattern,
+    app.sha256,
+    if (app.splits.isNotEmpty) ...[app.packageId, app.splits],
+  ]);
 
   Future<CatalogSnapshot> refresh(
     Iterable<AppModel> sources, {
@@ -96,12 +102,7 @@ class CatalogService {
     Future<void> worker() async {
       while (next < sources.length) {
         final app = sources[next++];
-        final key = jsonEncode([
-          app.url,
-          app.assetName,
-          app.assetPattern,
-          app.sha256,
-        ]);
+        final key = _cacheKeyFor(app);
         var cached = _cache[key];
         final age = cached == null ? null : _now().difference(cached.checkedAt);
         final ttl = cached?.result == null ? retryInterval : refreshInterval;
@@ -112,7 +113,8 @@ class CatalogService {
             if (uri.scheme != 'https') {
               throw const FormatException('APK source must use HTTPS.');
             }
-            final result = await probeService.probe(
+            final result = await probeService.probeCatalog(
+              app,
               uri,
               previous:
                   cached?.downloadUrl == download.url &&
@@ -155,16 +157,7 @@ class CatalogService {
     await Future.wait(
       List.generate(sources.length.clamp(0, 3), (_) => worker()),
     );
-    final activeKeys = sources
-        .map(
-          (app) => jsonEncode([
-            app.url,
-            app.assetName,
-            app.assetPattern,
-            app.sha256,
-          ]),
-        )
-        .toSet();
+    final activeKeys = sources.map(_cacheKeyFor).toSet();
     _cache.removeWhere((key, _) => !activeKeys.contains(key));
     try {
       final prefs = await SharedPreferences.getInstance();

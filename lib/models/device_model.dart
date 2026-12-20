@@ -11,6 +11,8 @@ class DeviceModel {
   /// The complete ABI list reported by Android. Universal APKs are therefore
   /// represented without having to choose a single catalog architecture.
   final List<String> supportedAbis;
+  List<String> get installAbis =>
+      supportedAbis.isNotEmpty ? supportedAbis : [?abi];
   final int? apiLevel;
   final String? androidVersion;
   final String? cpuDescription;

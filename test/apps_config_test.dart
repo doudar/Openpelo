@@ -23,7 +23,52 @@ void main() {
       if (app.sha256 != null) {
         expect(app.sha256, matches(r'^[a-f0-9]{64}$'), reason: app.name);
       }
+      app.validateSplitSources();
     }
+  });
+
+  test('streaming apps use pinned mobile releases with both ARM builds', () {
+    const packages = {
+      'Netflix': 'com.netflix.mediaclient',
+      'Paramount+': 'com.cbs.app',
+      'NBC': 'com.nbcuni.nbc',
+      'PBS': 'com.pbs.video',
+      'Hulu': 'com.hulu.plus',
+    };
+    for (final entry in packages.entries) {
+      final app = AppModel.fromJson(entry.key, catalog[entry.key]);
+      expect(app.category, 'Media & streaming');
+      expect(app.packageId, entry.value);
+      expect(app.sha256, isNotNull);
+      if (entry.key == 'Hulu') {
+        expect(app.splits, isEmpty);
+      } else {
+        expect(
+          app.splits.keys,
+          containsAll([
+            'config.arm64_v8a',
+            'config.armeabi_v7a',
+            'config.mdpi',
+          ]),
+        );
+      }
+    }
+  });
+
+  test('AfferFree selects the service APK and rejects USB diagnostics', () {
+    final app = AppModel.fromJson('AfferFree', catalog['AfferFree']);
+    expect(app.category, 'Fitness');
+    expect(app.packageId, 'org.afferfree');
+    const service = 'AfferFree-0.4.0-test-key.apk';
+    const diagnostics = 'AfferFree-0.4.0-usb-debug.apk';
+    String select(List<String> names) => selectApkAssetName(
+      names,
+      exactName: app.assetName,
+      globPattern: app.assetPattern,
+    );
+
+    expect(select([diagnostics, service]), service);
+    expect(() => select([diagnostics]), throwsStateError);
   });
 
   test('NewPipe selects the standard APK when the release version changes', () {
