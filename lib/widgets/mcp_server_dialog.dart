@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../mcp/local_server.dart';
 import '../mcp/openpelo_tools.dart';
 import '../models/device_model.dart';
 import '../providers/app_provider.dart';
@@ -22,12 +22,7 @@ void showDeviceReport(
   );
 }
 
-void showMcpSettings(BuildContext home, AppProvider app) {
-  final host = app.mcp;
-  var allowControl = false;
-  String? error;
-  String? copied;
-
+McpServerFactory _factory(BuildContext home, AppProvider app) {
   Future<bool> approve(String action, String details) async {
     if (!home.mounted) return false;
     return await showDialog<bool>(
@@ -65,49 +60,41 @@ void showMcpSettings(BuildContext home, AppProvider app) {
         false;
   }
 
+  return (active) => OpenPeloTools(
+    app,
+    active: () => active() && home.mounted,
+    approve: approve,
+    openMirror: () => unawaited(
+      showDialog<void>(
+        context: home,
+        builder: (_) => const ScreenMirrorDialog(),
+      ),
+    ),
+    previewReport: (device) => showDeviceReport(home, app, device),
+  ).build();
+}
+
+Future<void> restoreMcpServer(BuildContext home, AppProvider app) =>
+    app.mcp.restore(createServer: _factory(home, app));
+
+void showMcpSettings(BuildContext home, AppProvider app) {
+  final host = app.mcp;
+  var allowControl = false;
+  String? copied;
+
   showDialog<void>(
     context: home,
     builder: (dialog) => StatefulBuilder(
       builder: (context, update) {
         Future<void> toggle() async {
-          update(() {
-            error = null;
-            copied = null;
-          });
-          try {
-            if (host.running) {
-              await host.stop();
-            } else {
-              await host.start(
-                allowControl: allowControl,
-                createServer: (active) => OpenPeloTools(
-                  app,
-                  active: () => active() && home.mounted,
-                  approve: approve,
-                  openMirror: () => unawaited(
-                    showDialog<void>(
-                      context: home,
-                      builder: (_) => const ScreenMirrorDialog(),
-                    ),
-                  ),
-                  previewReport: (device) =>
-                      showDeviceReport(home, app, device),
-                ).build(),
-              );
-            }
-          } on SocketException {
-            if (context.mounted) {
-              update(
-                () => error =
-                    'Could not listen on 127.0.0.1:4768. Check whether another instance is running.',
-              );
-            }
-          } catch (_) {
-            if (context.mounted) {
-              update(
-                () => error = 'Could not change server status. Try again.',
-              );
-            }
+          update(() => copied = null);
+          if (host.enabled) {
+            await host.stop();
+          } else {
+            await host.start(
+              allowControl: allowControl,
+              createServer: _factory(home, app),
+            );
           }
         }
 
@@ -152,9 +139,9 @@ void showMcpSettings(BuildContext home, AppProvider app) {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    if (!host.running) ...[
+                    if (!host.enabled) ...[
                       const Text(
-                        'Let a trusted assistant on this computer use OpenPelo. Read-only access includes device serials, installed apps, shared file names and diagnostics.',
+                        'Let an AI Agent on this computer use OpenPelo. Read-only access includes device serials, installed apps, shared file names and diagnostics.',
                       ),
                       const SizedBox(height: 12),
                       SwitchListTile.adaptive(
@@ -170,9 +157,9 @@ void showMcpSettings(BuildContext home, AppProvider app) {
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'The server listens only on this computer. Starting creates a new bearer token.',
+                        'The server listens only on this computer. OpenPelo will restart it with the same token and access mode each time you open the app.',
                       ),
-                    ] else ...[
+                    ] else if (host.running) ...[
                       const Text(
                         'Choose Streamable HTTP in your MCP client and use this endpoint.',
                       ),
@@ -192,7 +179,7 @@ void showMcpSettings(BuildContext home, AppProvider app) {
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'Use the token as the bearer credential. Keep it private. Closing this dialog leaves the server running. Stop the server to revoke access.',
+                        'Keep the bearer token private. OpenPelo remembers this token and access mode across restarts. Choose Stop server to revoke the token and turn off automatic startup.',
                       ),
                       if (host.operation != null)
                         Padding(
@@ -200,9 +187,9 @@ void showMcpSettings(BuildContext home, AppProvider app) {
                           child: Text('In progress · ${host.operation}'),
                         ),
                     ],
-                    if (error != null)
+                    if (host.error case final error?)
                       Text(
-                        error!,
+                        error,
                         style: TextStyle(color: theme.colorScheme.error),
                       ),
                   ],
@@ -213,9 +200,14 @@ void showMcpSettings(BuildContext home, AppProvider app) {
                   onPressed: () => Navigator.pop(context),
                   child: const Text('Close'),
                 ),
+                if (host.enabled && !host.running && !host.transitioning)
+                  TextButton(
+                    onPressed: () => restoreMcpServer(home, app),
+                    child: const Text('Retry'),
+                  ),
                 FilledButton(
                   onPressed: host.transitioning ? null : toggle,
-                  child: Text(host.running ? 'Stop server' : 'Start server'),
+                  child: Text(host.enabled ? 'Stop server' : 'Start server'),
                 ),
               ],
             );

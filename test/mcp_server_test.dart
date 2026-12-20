@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mcp_dart/mcp_dart.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:openpelo/mcp/openpelo_tools.dart';
+import 'package:openpelo/mcp/server_settings.dart';
 import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/models/device_file_model.dart';
 import 'package:openpelo/models/device_model.dart';
@@ -83,6 +86,8 @@ void main() {
   late Future<bool> Function(String, String) approve;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
     app = _App();
     approve = (_, _) async => false;
   });
@@ -90,21 +95,15 @@ void main() {
     await app.mcp.stop();
     app.dispose();
   });
-  Future<void> start({
-    bool control = false,
-    McpProtocol protocol = McpProtocol.stable,
-  }) async {
-    await app.mcp.start(
-      port: 0,
-      allowControl: control,
-      createServer: (active) => OpenPeloTools(
-        app,
-        active: active,
-        approve: (action, details) => approve(action, details),
-        openMirror: () {},
-        previewReport: (_) {},
-      ).build(),
-    );
+  McpServer createServer(bool Function() active) => OpenPeloTools(
+    app,
+    active: active,
+    approve: (action, details) => approve(action, details),
+    openMirror: () {},
+    previewReport: (_) {},
+  ).build();
+
+  Future<void> connect(String token, McpProtocol protocol) async {
     client = McpClient(
       const Implementation(name: 'test', version: '1'),
       options: McpClientOptions(protocol: protocol),
@@ -115,11 +114,24 @@ void main() {
         app.mcp.endpoint!,
         opts: StreamableHttpClientTransportOptions(
           requestInit: {
-            'headers': {'Authorization': 'Bearer ${app.mcp.token}'},
+            'headers': {'Authorization': 'Bearer $token'},
           },
         ),
       ),
     );
+  }
+
+  Future<void> start({
+    bool control = false,
+    McpProtocol protocol = McpProtocol.stable,
+  }) async {
+    await app.mcp.start(
+      port: 0,
+      allowControl: control,
+      createServer: createServer,
+    );
+    expect(app.mcp.error, isNull);
+    await connect(app.mcp.token!, protocol);
   }
 
   Future<CallToolResult> call(
@@ -128,7 +140,7 @@ void main() {
   ]) => client.callTool(CallToolRequest(name: name, arguments: args));
 
   test(
-    'loopback requires this start’s token and rejects browser origins',
+    'loopback rejects browser origins and rotates credentials after explicit stop',
     () async {
       await start();
       final token = app.mcp.token;
@@ -153,6 +165,74 @@ void main() {
       await start();
       expect(app.mcp.token, isNot(token));
       expect(await send(key: token), 403);
+    },
+  );
+
+  for (final control in [false, true]) {
+    test(
+      'relaunch restores authorization and control=$control until explicitly stopped',
+      () async {
+        await app.mcp.restore(port: 0, createServer: createServer);
+        expect(app.mcp.running, isFalse);
+        await start(control: control);
+        final token = app.mcp.token!;
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getKeys().map(prefs.get), [true]);
+        await client.close();
+        app.dispose();
+        app = _App();
+        await app.mcp.restore(port: 0, createServer: createServer);
+        expect(app.mcp.error, isNull);
+        expect(app.mcp.running, isTrue);
+        expect(app.mcp.control, control);
+        await connect(token, McpProtocol.stable);
+        expect(
+          (await call('list_devices')).structuredContent!['mode'],
+          control ? 'control' : 'read-only',
+        );
+        await client.close();
+        await app.mcp.stop();
+        expect(await McpServerSettings.isEnabled(), isFalse);
+        expect(await const FlutterSecureStorage().readAll(), isEmpty);
+        app.dispose();
+        app = _App();
+        await app.mcp.restore(port: 0, createServer: createServer);
+        expect(app.mcp.running, isFalse);
+        expect(app.mcp.enabled, isFalse);
+      },
+    );
+  }
+
+  test('busy startup port keeps the original credential for a retry', () async {
+    await McpServerSettings.create(true).save();
+    final original = await McpServerSettings.load();
+    final blocker = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = blocker.port;
+    try {
+      await app.mcp.restore(port: port, createServer: createServer);
+      expect(app.mcp.running, isFalse);
+      expect(app.mcp.enabled, isTrue);
+      expect(app.mcp.error, contains('127.0.0.1:$port'));
+    } finally {
+      await blocker.close();
+    }
+    await app.mcp.restore(port: port, createServer: createServer);
+    expect(app.mcp.error, isNull);
+    expect(app.mcp.token, original.token);
+  });
+
+  test(
+    'missing secure credential keeps the listener closed until reset',
+    () async {
+      await McpServerSettings.create(true).save();
+      FlutterSecureStorage.setMockInitialValues({});
+      await app.mcp.restore(port: 0, createServer: createServer);
+      expect(app.mcp.error, isNotNull);
+      expect(app.mcp.running, isFalse);
+      expect(app.mcp.token, isNull);
+      expect(app.mcp.control, isFalse);
+      await app.mcp.stop();
+      expect(await McpServerSettings.isEnabled(), isFalse);
     },
   );
 

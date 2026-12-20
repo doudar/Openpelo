@@ -1,21 +1,27 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
-/// One session per explicit start. All transports share the same operation
-/// lock, including stateless requests from different clients.
+import 'server_settings.dart';
+
+typedef McpServerFactory = McpServer Function(bool Function() active);
+
+/// All transports share one operation lock, including stateless requests.
 class LocalMcpServer extends ChangeNotifier {
   StreamableMcpServer? _server;
   String? _token;
   bool _disposed = false;
+  bool _enabled = false;
+  String? _error;
+
   bool _transition = false;
   bool _control = false;
   String? _operation;
 
+  bool get enabled => _enabled;
+  String? get error => _error;
   bool get running => _token != null;
   bool get transitioning => _transition;
   bool get control => running && _control;
@@ -28,21 +34,37 @@ class LocalMcpServer extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  Future<void> restore({
+    required McpServerFactory createServer,
+    int port = 4768,
+  }) => _open(createServer, port);
+
   Future<void> start({
     required bool allowControl,
-    required McpServer Function(bool Function() active) createServer,
+    required McpServerFactory createServer,
     int port = 4768,
+  }) => _open(createServer, port, allowControl: allowControl);
+
+  Future<void> _open(
+    McpServerFactory createServer,
+    int port, {
+    bool? allowControl,
   }) async {
-    if (_disposed || running || _transition) {
-      throw StateError('Server unavailable');
-    }
+    if (_disposed || running || _transition) return;
     _transition = true;
+    _error = null;
     _changed();
     try {
-      final random = Random.secure();
-      final token = base64Url
-          .encode(List.generate(32, (_) => random.nextInt(256)))
-          .replaceAll('=', '');
+      final restoring = allowControl == null;
+      if (restoring) {
+        _enabled = await McpServerSettings.isEnabled();
+        if (!_enabled || _disposed) return;
+      }
+      final settings = restoring
+          ? await McpServerSettings.load()
+          : McpServerSettings.create(allowControl);
+      if (_disposed) return;
+      final token = settings.token;
       bool active() => !_disposed && _token == token;
       final server = StreamableMcpServer(
         host: '127.0.0.1',
@@ -60,13 +82,24 @@ class LocalMcpServer extends ChangeNotifier {
         serverFactory: (_) => createServer(active),
       );
       await server.start();
-      if (_disposed) {
-        await server.stop();
-        return;
+      try {
+        // Accept requests only after a successful bind and durable save.
+        if (_disposed) return;
+        if (!restoring) await settings.save();
+        if (_disposed) return;
+        _server = server;
+        _enabled = true;
+        _control = settings.allowControl;
+        _token = token;
+      } finally {
+        if (_server != server) await server.stop();
       }
-      _server = server;
-      _control = allowControl;
-      _token = token;
+    } on SocketException {
+      _error =
+          'Could not listen on 127.0.0.1:$port. Check whether another instance is running.';
+    } catch (_) {
+      _error =
+          'Could not access the saved MCP settings. Unlock your desktop keyring and try again.';
     } finally {
       _transition = false;
       _changed();
@@ -85,25 +118,37 @@ class LocalMcpServer extends ChangeNotifier {
     _changed();
   }
 
+  /// An explicit stop revokes access. Closing OpenPelo only drops the listener.
   Future<void> stop() async {
-    final server = _server;
-    if (server == null) return;
-    _server = null;
-    _token = null;
+    if (_disposed || _transition || !_enabled) return;
     _transition = true;
+    _error = null;
+    final closing = _close();
     _changed();
     try {
-      await server.stop();
+      await McpServerSettings.clear();
+      _enabled = false;
+    } catch (_) {
+      _error =
+          'Server stopped. Could not clear the saved settings. Unlock your desktop keyring and try Stop server again.';
     } finally {
+      await closing;
       _transition = false;
       _changed();
     }
   }
 
+  Future<void> _close() async {
+    final server = _server;
+    _server = null;
+    _token = null;
+    await server?.stop();
+  }
+
   @override
   void dispose() {
     _disposed = true;
-    unawaited(stop());
+    unawaited(_close());
     super.dispose();
   }
 }

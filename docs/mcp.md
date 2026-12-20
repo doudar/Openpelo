@@ -20,8 +20,13 @@ device selection, catalog, ADB authorization and download preferences.
 4. To allow changes, stop the server, enable **Allow control**, start again
    and replace the token in the client. Look for approval dialogs in OpenPelo.
 5. **Close** dismisses settings. The hub icon in the title bar reopens them.
-   **Stop server** revokes the token and stops new calls. Operations already
-   sent to Android may finish. Stop recordings before disconnecting.
+   Quitting OpenPelo closes the listener. The next time you open the app,
+   the server starts automatically with the same token and access mode,
+   including **Allow control** if you enabled it. Your AI Agent can reconnect
+   with its existing credentials.
+6. **Stop server** turns off automatic startup and revokes the token.
+   Starting again generates a new token. Operations already sent to Android
+   may finish. Stop recordings before disconnecting.
 
 For clients that accept an MCP servers JSON map with HTTP headers, replace
 the placeholder privately. Prefer the client's secret store when available.
@@ -38,9 +43,11 @@ the placeholder privately. Prefer the client's secret store when available.
 }
 ```
 
-The server starts only on request. It binds to IPv4 loopback and checks
-the Host header, rejects browser origins and requires a fresh random token
-on each start. Keep the token out of chat, logs and Git. Avoid port forwarding.
+The server is off by default. It binds to IPv4 loopback, checks the Host
+header and rejects browser origins. OpenPelo saves the bearer token and
+access mode together using [Flutter Secure Storage](https://pub.dev/packages/flutter_secure_storage/versions/10.3.4).
+Only the automatic startup flag goes into ordinary preferences.
+Keep the token out of chat, logs and Git. Avoid port forwarding.
 A client can send tool results to its model provider. Only connect clients
 you trust with the tablet and its data.
 
@@ -99,8 +106,13 @@ rejected. The server will not rename, download or delete the storage root.
 ## Troubleshooting
 
 - **Forbidden** — Use the exact URL and the current token. Native clients
-  must omit the browser Origin header. Restarting issues a new token.
-- **Cannot start** — Check for another instance using port 4768.
+  must omit the browser Origin header. If you used **Stop server** and then
+  **Start server**, copy the new token to the client.
+- **Cannot start** — Check for another instance using port 4768 and unlock
+  your desktop keyring. On Linux, check that a Secret Service provider such
+  as GNOME Keyring is running. Open **Tools → MCP server** and choose
+  **Retry** to reuse the saved credential. If the credential is lost, use
+  **Stop server** followed by **Start server** to reset it.
 - **Busy or timed out** — One tool runs at a time. Check the app for a dialog
   or an installation in progress before retrying. For large downloads, allow
   a longer tool timeout in your client. Verify the result before repeating a change.

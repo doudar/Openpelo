@@ -38,11 +38,10 @@ Download the version for your device from the
 - Android: `OpenPelo-Android.apk`
 
 OpenPelo sets up its connection tools automatically the first time you open it.
-Linux releases link to the distribution's `libmpv` and `libepoxy` libraries.
-Install the matching runtime packages before launching OpenPelo; missing shared
-libraries can prevent the application itself from starting. For Ubuntu 24.04,
-install `libmpv2` and `libepoxy0` (package names vary by distribution/release).
-The archive does not bundle those system libraries.
+Linux releases use the distribution's `libmpv`, `libepoxy` and `libsecret`
+libraries. On Ubuntu 24.04, install `libmpv2`, `libepoxy0` and `libsecret-1-0`
+before launching OpenPelo. Package names vary by distribution. MCP also
+needs an unlocked desktop keyring that supports the Secret Service API.
 
 ## Connect a device
 
@@ -357,8 +356,10 @@ in read-only mode unless you turn on **Allow control**. Copy the local URL
 and bearer token into a trusted Streamable HTTP client. Try asking it to
 report available storage and check the Grupetto overlay on the selected tablet.
 
-See [MCP setup and tool reference](docs/mcp.md) for client configuration,
-permissions, examples and troubleshooting. Stop the server when you finish.
+OpenPelo restarts the server with the same bearer token and access mode
+each time you reopen the app. Choose **Stop server** to turn off automatic
+startup and revoke the token. See the [MCP setup and tool reference](docs/mcp.md)
+for client configuration, permissions, examples and troubleshooting.
 
 ## Troubleshooting
 

@@ -18,6 +18,7 @@ import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/services/config_service.dart';
 import 'package:openpelo/services/device_report.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _ScreenshotProvider extends AppProvider {
   @override
@@ -174,6 +175,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    // This screenshot test lives outside test/. Never restore a real MCP server.
+    // ignore: invalid_use_of_visible_for_testing_member
+    SharedPreferences.setMockInitialValues({});
     final provider = _ScreenshotProvider();
     final sources = await ConfigService().loadApps();
     // Metadata confirmed from the official APKs, kept deterministic for rendering.

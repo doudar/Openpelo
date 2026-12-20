@@ -11,6 +11,7 @@ the documentation screenshots. For installation and everyday use, see the
 - Flutter 3.44.4 or newer
 - Dart 3.10 or newer
 - Platform prerequisites from Flutter's desktop setup guide
+- `libsecret-1-dev` on Ubuntu or the equivalent libsecret development package on Linux
 - Inno Setup 6 when creating the Windows installer
 
 ```powershell

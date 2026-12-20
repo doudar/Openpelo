@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -18,8 +19,21 @@ import '../widgets/coffee_link.dart';
 import '../theme/app_theme.dart';
 import 'wireless_connect_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      unawaited(restoreMcpServer(context, context.read<AppProvider>()));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,13 +64,20 @@ class HomeScreen extends StatelessWidget {
           if (!Platform.isAndroid && !Platform.isIOS)
             ListenableBuilder(
               listenable: provider.mcp,
-              builder: (context, _) => provider.mcp.running
+              builder: (context, _) =>
+                  provider.mcp.running || provider.mcp.error != null
                   ? IconButton(
-                      tooltip: provider.mcp.control
+                      tooltip: provider.mcp.error != null
+                          ? 'MCP server needs attention'
+                          : provider.mcp.control
                           ? 'MCP running · Control'
                           : 'MCP running · Read only',
                       onPressed: () => showMcpSettings(context, provider),
-                      icon: const Icon(Icons.hub),
+                      icon: Icon(
+                        provider.mcp.error == null
+                            ? Icons.hub
+                            : Icons.warning_amber,
+                      ),
                     )
                   : const SizedBox.shrink(),
             ),
