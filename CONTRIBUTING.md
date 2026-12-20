@@ -72,10 +72,17 @@ Applications are defined in `apps_config.json`:
   changing version. Use `{version}` to match a numeric version such as
   `0.29.3` when a release also contains suffixed APK variants. Ambiguous
   matches are rejected.
-- `package_id` is the optional Android application ID used when resolving an
-  incompatible-signature reinstall.
-- `sha256` is an optional integrity checksum. Add it whenever the URL points
-  to an immutable, versioned APK.
+- `package_id` is the expected Android application ID. When supplied, it
+  must match the APK manifest in both the catalog probe and the downloaded
+  file. Forks can share an ID, so also check the publisher and release channel.
+- `sha256` pins an immutable APK and takes precedence over the digest of a
+  GitHub release asset. The resolver caches the selected asset URL and digest
+  together. A malformed published digest fails the lookup when no pin exists.
+- `variant_group` keeps only the first compatible, verified entry in each
+  group, in catalog order. Use it for interchangeable builds such as Firefox
+  ARM64, ARM32 and ESR. A shared package ID alone does not group apps.
+- Firefox Android archive URLs under `/pub/fenix/releases/` can use
+  `{version}` for the stable version from Mozilla's mobile release feed.
 - Minimum Android API, native ABIs, package ID, and version are read from the
   resolved APK. Static `abi` fields are not used. A successful probe establishes
   metadata compatibility, not working playback or hardware compatibility.
@@ -144,6 +151,11 @@ recording and verify the saved MP4 plays. Cover Intel and Apple Silicon when
 available. CI signature checks do not establish these hardware results.
 
 ## Download validation
+
+For [MCP tools](docs/mcp.md), reuse the app provider and register typed inputs
+in `lib/mcp`. Keep destructive operations behind desktop confirmation and
+recheck the target after asynchronous lookups. Add authenticated client tests in
+`test/mcp_server_test.dart`. They use loopback and a simulated tablet.
 
 Review catalog changes carefully. Downloads must use HTTPS and are checked for
 APK/ZIP structure. Immutable downloads can also be pinned with SHA-256.

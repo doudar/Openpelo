@@ -26,7 +26,7 @@ class PendingCatalog extends CatalogService {
   @override
   Future<CatalogSnapshot> refresh(
     Iterable<AppModel> sources, {
-    required Future<String> Function(AppModel) resolveUrl,
+    required Future<CatalogDownload> Function(AppModel) resolveUrl,
     bool force = false,
   }) {
     final completer = Completer<CatalogSnapshot>();

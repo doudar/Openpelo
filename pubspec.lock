@@ -377,6 +377,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.13.0"
+  mcp_dart:
+    dependency: "direct main"
+    description:
+      name: mcp_dart
+      sha256: f47de75b61061cb44c74f16ea20577b84f34981903a837091031744a69edc776
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.4.5"
   media_kit:
     dependency: "direct main"
     description:

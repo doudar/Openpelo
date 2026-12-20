@@ -3,6 +3,73 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openpelo/services/adb_service.dart';
 
 void main() {
+  group('built-in Netflix', () {
+    const netflix = 'com.netflix.mediaclient';
+    const plugin = 'com.onepeloton.systempluginui';
+    ProcessResult packages(String stdout) => ProcessResult(1, 0, stdout, '');
+
+    for (final (reason, listings) in [
+      ('missing Netflix', ['']),
+      ('similar package', ['package:$netflix.test']),
+      ('missing Peloton plugin', ['package:$netflix', '']),
+    ]) {
+      test('does not change any settings with $reason', () async {
+        final adb = InstallAdb(listings.map(packages).toList());
+        final results = await adb.enableBuiltinNetflix('usb123');
+        expect(results.values.last, isFalse);
+        expect(adb.commands, hasLength(listings.length));
+        for (final args in adb.commands) {
+          expect(args.take(6), [
+            '-s',
+            'usb123',
+            'shell',
+            'pm',
+            'list',
+            'packages',
+          ]);
+          expect(args.join(' '), contains('--user 0'));
+        }
+      });
+    }
+
+    for (final reported in [plugin, '$plugin.extra']) {
+      test(
+        'checks the exact disabled package when ADB reports $reported',
+        () async {
+          final adb = InstallAdb([
+            packages('package:$netflix\r\n'),
+            packages('package:$plugin\r\n'),
+            for (var i = 0; i < 4; i++) packages(''),
+            packages('package:$reported'),
+          ]);
+          final results = await adb.enableBuiltinNetflix('usb123');
+          expect(results.values.take(6), everyElement(isTrue));
+          expect(results.values.last, reported == plugin);
+          expect(adb.commands.last, contains('-d'));
+        },
+      );
+    }
+
+    test(
+      'restore still re-enables the plugin if Netflix was removed',
+      () async {
+        final adb = InstallAdb([
+          packages(''),
+          for (var i = 0; i < 3; i++)
+            ProcessResult(1, 1, '', 'Unknown package'),
+          packages('package:$plugin\r\n'),
+        ]);
+        final results = await adb.disableBuiltinNetflix('usb123');
+        expect(
+          adb.commands.first.join(' '),
+          endsWith('pm enable --user 0 $plugin'),
+        );
+        expect(adb.commands.last, contains('-e'));
+        expect(results.values, [true, false, false, false, true]);
+      },
+    );
+  });
+
   group('desktop APK install', () {
     const apk = '/cache/Moonlight release.apk';
     const banner = 'Performing Streamed Install\r\n';

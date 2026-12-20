@@ -15,10 +15,16 @@ class CatalogSnapshot {
     final abis = device.supportedAbis.isNotEmpty
         ? device.supportedAbis
         : [if (device.abi != null) device.abi!];
+    // Only explicitly grouped variants are exclusive. QZ builds, for
+    // example, share a package but serve different pieces of equipment.
+    final groups = <String>{};
     return Map.fromEntries(
-      verifiedApps.entries.where(
-        (entry) => entry.value.metadata!.supportsDevice(api, abis),
-      ),
+      verifiedApps.entries.where((entry) {
+        final app = entry.value;
+        if (!app.metadata!.supportsDevice(api, abis)) return false;
+        final group = app.variantGroup;
+        return group == null || groups.add(group);
+      }),
     );
   }
 }
@@ -26,7 +32,7 @@ class CatalogSnapshot {
 /// Revalidates once per day, with a one-hour retry for unavailable sources.
 /// Only ZIP metadata and the manifest are transferred by the probe service.
 class CatalogService {
-  static const _cacheKey = 'apk_catalog_probe_v1';
+  static const _cacheKey = 'apk_catalog_probe_v2';
   static const refreshInterval = Duration(hours: 24);
   static const retryInterval = Duration(hours: 1);
   final ApkProbeService probeService;
@@ -41,7 +47,7 @@ class CatalogService {
 
   Future<CatalogSnapshot> refresh(
     Iterable<AppModel> sources, {
-    required Future<String> Function(AppModel) resolveUrl,
+    required Future<CatalogDownload> Function(AppModel) resolveUrl,
     bool force = false,
   }) async {
     final pending = _inFlight;
@@ -80,7 +86,7 @@ class CatalogService {
 
   Future<CatalogSnapshot> _refresh(
     List<AppModel> sources,
-    Future<String> Function(AppModel) resolveUrl,
+    Future<CatalogDownload> Function(AppModel) resolveUrl,
     bool force,
   ) async {
     await (_restore ??= _restoreCache());
@@ -101,18 +107,26 @@ class CatalogService {
         final ttl = cached?.result == null ? retryInterval : refreshInterval;
         if (force || age == null || age.isNegative || age >= ttl) {
           try {
-            final downloadUrl = await resolveUrl(app);
-            final uri = Uri.parse(downloadUrl);
+            final download = await resolveUrl(app);
+            final uri = Uri.parse(download.url);
             if (uri.scheme != 'https') {
               throw const FormatException('APK source must use HTTPS.');
             }
             final result = await probeService.probe(
               uri,
-              previous: cached?.downloadUrl == downloadUrl
+              previous:
+                  cached?.downloadUrl == download.url &&
+                      cached?.releaseSha256 == download.sha256
                   ? cached?.result
                   : null,
             );
-            cached = _CachedProbe(_now(), downloadUrl, result, null);
+            cached = _CachedProbe(
+              _now(),
+              download.url,
+              result,
+              null,
+              releaseSha256: download.sha256,
+            );
           } catch (error) {
             // Never keep an unavailable/stale APK marked installable.
             cached = _CachedProbe(_now(), null, null, error.toString());
@@ -121,9 +135,16 @@ class CatalogService {
         }
         final result = cached!.result;
         if (result != null && cached.downloadUrl != null) {
+          // The same cached APK can be used by entries with different IDs.
+          final mismatch = app.packageMismatch(result.metadata);
+          if (mismatch != null) {
+            unavailable[app.name] = mismatch;
+            continue;
+          }
           verified[app.name] = app.withProbe(
             result.metadata,
             cached.downloadUrl!,
+            releaseSha256: cached.releaseSha256,
           );
         } else {
           unavailable[app.name] = cached.error ?? 'Could not verify this APK.';
@@ -166,11 +187,19 @@ class _CachedProbe {
   final String? downloadUrl;
   final ApkProbeResult? result;
   final String? error;
-  const _CachedProbe(this.checkedAt, this.downloadUrl, this.result, this.error);
+  final String? releaseSha256;
+  const _CachedProbe(
+    this.checkedAt,
+    this.downloadUrl,
+    this.result,
+    this.error, {
+    this.releaseSha256,
+  });
 
   Map<String, dynamic> toJson() => {
     'checkedAt': checkedAt.toUtc().toIso8601String(),
     'downloadUrl': downloadUrl,
+    'releaseSha256': releaseSha256,
     'result': result?.toJson(),
     'error': error,
   };
@@ -182,5 +211,6 @@ class _CachedProbe {
         ? null
         : ApkProbeResult.fromJson(json['result'] as Map<String, dynamic>),
     json['error'] as String?,
+    releaseSha256: json['releaseSha256'] as String?,
   );
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:openpelo/models/device_model.dart';
@@ -29,6 +30,67 @@ class _UsbHelpProvider extends AppProvider {
 }
 
 void main() {
+  for (final (width, api) in [(390.0, 29), (1100.0, 30)]) {
+    testWidgets('USB setup and Wi-Fi options at width $width for API $api', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final provider = AppProvider();
+      addTearDown(provider.dispose);
+      // Avoid reusing an asset future from the previous test's fake clock.
+      for (final guide in ['usb_debug_steps.json', 'wireless_adb_steps.json']) {
+        rootBundle.evict(guide);
+        expect(await provider.loadGuide(guide), isNotEmpty);
+      }
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: provider,
+          child: MaterialApp(theme: AppTheme.light, home: const HomeScreen()),
+        ),
+      );
+      await tester.tap(find.text('Setup guide'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('USB-C'), findsOneWidget);
+      expect(find.text('Firmware Reset'), findsNothing);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Wi-Fi ADB'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pair using USB'));
+      await tester.pumpAndSettle();
+      expect(find.text('No USB Device Found'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("I'm Ready - Connect Device"));
+      await tester.pumpAndSettle();
+      expect(find.text('Pairing Code'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      provider.selectedDevice = DeviceModel(
+        serial: 'tablet',
+        status: 'device',
+        transport: 'usb',
+        apiLevel: api,
+      );
+      await tester.tap(find.byTooltip('Open tools menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enable Developer Settings'));
+      await tester.pumpAndSettle();
+      final tile = tester.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, 'Wireless Debugging'),
+      );
+      expect(tile.value, api >= 30);
+      expect(tile.onChanged != null, api >= 30);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final width in [1100.0, 390.0]) {
     testWidgets('USB Help opens from the home screen at width $width', (
       tester,

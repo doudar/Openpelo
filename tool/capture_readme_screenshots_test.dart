@@ -16,9 +16,34 @@ import 'package:openpelo/models/apk_metadata.dart';
 import 'package:openpelo/models/installed_app_model.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/services/config_service.dart';
+import 'package:openpelo/services/device_report.dart';
 import 'package:provider/provider.dart';
 
 class _ScreenshotProvider extends AppProvider {
+  @override
+  Future<DeviceReport> readDeviceReport(DeviceModel device) async =>
+      DeviceReport(
+        {
+          'Model': device.name!,
+          'Android': '7.0 · API 24',
+          'CPU': '8 cores · 2.2 GHz',
+          'ABIs': device.supportedAbis.join(', '),
+          'RAM': '4.0 GiB total · 1.5 GiB available',
+          'Storage (/data)': '24.0 GiB total · 16.0 GiB available',
+          'Home launcher': 'com.example.launcher/.Home',
+        },
+        {
+          'System Plugin UI': 'Enabled · 1.2 · installer Unknown',
+          'Netflix': 'Missing',
+          'Grupetto': 'Enabled · 0.0.71 · installer com.android.shell',
+          'Grupetto overlay': 'Running in foreground',
+        },
+        [
+          'com.example.launcher / 1.1 / Unknown',
+          'com.spop.poverlay / 0.0.71 / com.android.shell',
+          'org.smarttube.stable / 32.99 / Unknown',
+        ],
+      );
   _ScreenshotProvider() {
     final device = DeviceModel(
       serial: 'documentation-device',
@@ -229,6 +254,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    await openTool('Device report');
+    await capture('device-report');
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    await openTool('MCP server');
+    await capture('mcp-server');
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
     await openTool('Installed App Manager');
     await capture('installed-app-manager');
     await tester.tap(find.byTooltip('Close'));

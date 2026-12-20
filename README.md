@@ -87,23 +87,32 @@ Choose **Connected device** to manage another device from the host phone.
 
 ### USB
 
-1. Enable Developer Options on the Android device.
-2. Enable USB debugging.
-3. Connect the device with a USB data cable.
+1. In Android Settings, find **Build number** under **About tablet** or
+   **Device Preferences → About** and tap it seven times.
+2. Open **Developer options** (sometimes under **System → Advanced**) and
+   enable **USB debugging**.
+3. Use a data cable that matches the tablet's port. Some Bike+ tablets use
+   USB-C and some older Bikes use Micro-USB. A charge-only cable won't work.
 4. Accept the device's **Allow USB debugging** prompt.
 5. Launch OpenPelo, click **Refresh Devices** if needed, and choose the device
    from **Target Device**. The status banner and **ADB Messages** show connection
    progress.
 
-The **Developer Mode Guide** on the home screen provides an in-app setup
-walkthrough. Menu locations depend on the device and its firmware.
+Choose **Setup guide** on the home screen for the walkthrough. Menu locations
+depend on the model and firmware. If debugging is missing or no prompt appears,
+open **USB Help** on a computer and note the tablet model and OS build before
+troubleshooting. A firmware reset is not a routine connection step.
 
 ### WiFi
 
 ![Wireless Connection screen with discovery, USB setup, pairing fields, and connection status](./images/screenshots/wireless-connection.png)
 
-1. Connect the computer and Android device to the same local network.
-2. Open **Connect via WiFi**, follow the guide, and click
+On **Android 10 or earlier** and on tablets without pairing codes, start
+with [WiFi through USB](#set-up-wifi-through-usb). On newer devices with
+a pairing code, follow these steps.
+
+1. Connect the computer and Android device to the same trusted local network.
+2. Open **Wi-Fi ADB**, follow the guide, and click
    **I'm Ready - Connect Device**.
 3. For a new Android 11+ wireless-debugging connection, open the device's
    **Pair device with pairing code** dialog. Enter its IP address, **Pairing
@@ -121,17 +130,20 @@ the first time you pair a device.
 
 ### Set up WiFi through USB
 
-With your device connected over USB and on the same WiFi network as your
-computer, open the wireless connection form and click **Pair using USB**.
+With USB debugging authorized and both devices on the same trusted WiFi
+network, open **Wi-Fi ADB → Pair using USB**. You don't need a pairing code.
 Choose your device if prompted. Once **Wireless ADB Enabled** appears, you
-can unplug the cable and continue over WiFi.
+can unplug the cable and continue over WiFi. If the tablet restarts, you
+may have to repeat USB setup. See the [Android ADB instructions](https://developer.android.com/tools/adb#wireless)
+and this [Bike+ setup example](https://github.com/jimbasilio/peloton-bike-plus-guide).
 
 ### Automatic WiFi connection
 
 After your first WiFi connection, OpenPelo remembers supported devices and
 tries to reconnect automatically, including when you reopen the app. If it
-doesn't reconnect after a device restart or network change, use **Connect via
-WiFi** or **Pair using USB** again.
+doesn't reconnect after a network change, enter its current IP and connection
+port in **Wi-Fi ADB**. For an active USB-enabled connection, use port **5555**
+and leave the pairing fields blank.
 
 ## Feature walkthrough
 
@@ -198,6 +210,12 @@ are architecture independent. A 32-bit APK is offered on a 64-bit device only
 when Android reports support for its 32-bit ABI. Selecting another device updates
 the list.
 
+**Firefox** follows Mozilla's stable Android release for ARM64 and ARM32. The
+catalog shows the first compatible build. Archived Firefox ESR 68.11 is a
+fallback for older devices and no longer receives security fixes.
+**HDHomeRun** needs a compatible network tuner. **SmartTube Stable** uses a
+TV interface. You may need to tap once to focus a tile and again to open it.
+
 Catalog checks use bounded HTTP byte ranges to read ZIP metadata and the manifest,
 without downloading the full APK collection. Results are cached locally for 24
 hours; an hourly check while OpenPelo is running refreshes expired entries and
@@ -207,12 +225,17 @@ hosts that cannot serve bounded ranges, and unsupported APK formats are excluded
 and explained in **ADB activity**. This is a compatibility check, not a guarantee
 that a vendor's installation policy will permit the app.
 
-The downloaded APK is checked again before installation, including local APKs.
+OpenPelo checks the configured package ID against the manifest before listing
+an app and again before installing it. It verifies the downloaded file against
+a configured SHA-256 checksum or the selected GitHub release asset's digest
+when available. Local APKs also go through compatibility checks.
 The original signing identity is preserved; no APK is repackaged or re-signed.
 
-If Android reports a **Signature Mismatch**, OpenPelo offers **Uninstall &
-Reinstall**. That removes the existing app and its local data before reinstalling.
-Choose **Cancel** to keep the current installation.
+If Android reports a **Signature Mismatch**, choose **Cancel** to keep your
+data and check the original download source. Two different builds can share
+one package ID and cannot be installed side by side for the same user.
+**Uninstall & Reinstall** removes the existing app and its local data even
+if installation fails. A copy of the APK does not contain that data.
 
 ### 3. Manage installed apps
 
@@ -297,9 +320,11 @@ Open **Tools** in the upper-right corner for these additional controls:
 - **Enable Developer Settings:** choose **Wireless Debugging** and/or **Stay
   Awake While Charging**, then click **Apply**. OpenPelo reports results for
   the requested settings. Connect your device before using this tool.
-- **Enable/Disable Built-in Netflix:** a Peloton-specific tool with **Enable
-  Netflix** and **Restore Defaults** actions. If enabling it affects other
-  Peloton features, choose **Restore Defaults**.
+- **Enable/Disable Built-in Netflix** checks for Netflix and the Peloton
+  plugin before applying changes. The plugin can show metrics over Netflix
+  or close it after inactivity on some tablets. Disabling it can affect other
+  Peloton overlays. **Restore Defaults** re-enables the plugin and resets the
+  Netflix exceptions. A firmware update may also re-enable the plugin.
 - **Uninstall Peloton Apps:** choose which Peloton apps to remove. This is an
   advanced option; removing built-in apps can affect normal Peloton features.
 - **Check For Updates** checks for a newer desktop release. Select **Download
@@ -311,6 +336,30 @@ Open **Tools** in the upper-right corner for these additional controls:
   relaunching. **View release** opens the GitHub release when a verified
   package is unavailable for your platform.
 
+### Device report
+
+Open **Tools → Device report** to check storage, the Home launcher, installed
+versions, installer names, Peloton's plugin and the Grupetto overlay service.
+**Unavailable** means Android did not provide a usable answer. **Missing**
+means the package was absent from the list for Android user 0. An installer
+can be **Unknown** even when the app works.
+
+![Device report preview with a sample tablet and app list](./images/screenshots/device-report.png)
+
+Review the app list before choosing **Export text**. The report omits serial
+numbers, network addresses, Bluetooth identifiers and raw ADB logs. Exporting
+the separate ADB activity log can reveal those details.
+
+### Connect an MCP client
+
+On desktop, choose **Tools → MCP server → Start server**. The server starts
+in read-only mode unless you turn on **Allow control**. Copy the local URL
+and bearer token into a trusted Streamable HTTP client. Try asking it to
+report available storage and check the Grupetto overlay on the selected tablet.
+
+See [MCP setup and tool reference](docs/mcp.md) for client configuration,
+permissions, examples and troubleshooting. Stop the server when you finish.
+
 ## Troubleshooting
 
 | Symptom | What to check |
@@ -319,8 +368,9 @@ Open **Tools** in the upper-right corner for these additional controls:
 | Wireless pairing fails | Check the current six-digit code and pairing port in the device's pairing dialog. The connection port comes from the main Wireless debugging screen. |
 | Scan finds nothing | Check that both devices are on the same network and wireless debugging is enabled. Try entering the address and ports manually. |
 | Wi-Fi connection fails on macOS | Allow OpenPelo under **System Settings → Privacy & Security → Local Network**, then retry. The permission covers device discovery, Wi-Fi ADB, and remote viewing. |
-| A remembered WiFi device stops reconnecting | Make sure it's on the same network as your computer, then try **Connect via WiFi** or **Pair using USB** again. |
+| A remembered WiFi device stops reconnecting | Check the network and tablet IP. After a reboot, try **Wi-Fi ADB → Pair using USB** again or turn Wireless debugging back on if available. |
 | An APK will not install | Check **ADB Messages** for the reason. Make sure the app supports your device and Android version. If you see **Signature Mismatch**, read the reinstall prompt before continuing. |
+| Grupetto finds HeartCast but shows no heart rate | Try connecting in Grupetto’s **Sensors** menu and enabling **Reconnect by name**. If you previously paired HeartCast in Android, an old pairing may interfere. See this [Bike+ troubleshooting example](https://github.com/jimbasilio/peloton-bike-plus-guide/blob/main/AGENT_PLAYBOOK.md#3-fixing-heartcast-iphone--apple-watch-ble-hr-not-connecting-to-grupetto) before changing pairings. |
 | A file or setting cannot be accessed | Some system folders and settings are protected by Android. Check **ADB Messages** for details. |
 | Capture controls are missing from view | Scroll the home page to **Downloads & Media**, or enlarge the window. |
 
