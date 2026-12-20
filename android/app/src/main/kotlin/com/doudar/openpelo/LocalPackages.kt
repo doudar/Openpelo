@@ -2,6 +2,7 @@ package com.doudar.openpelo
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -11,14 +12,16 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class LocalPackages(private val activity: Activity) : MethodChannel.MethodCallHandler {
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var pending: MethodChannel.Result? = null
     private var staged = emptyList<File>()
-    private var operation: Job? = null
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -29,13 +32,28 @@ internal class LocalPackages(private val activity: Activity) : MethodChannel.Met
                 "android" to Build.VERSION.RELEASE,
                 "abis" to Build.SUPPORTED_ABIS.toList()
             ))
-            "install", "installSplits", "checkUpdateSigner" -> {
+            "catalogInstalledApps" -> scope.launch {
+                try {
+                    val apps = withContext(Dispatchers.IO) {
+                        val ids = requireNotNull(call.arguments as? List<*>)
+                        ids.mapNotNull { installedApp(requireNotNull(it as? String)) }
+                    }
+                    result.success(apps)
+                } catch (e: Exception) {
+                    if (isActive) result.error("packages", "Could not read installed apps.", null)
+                }
+            }
+            "install", "installSplits", "checkUpdateSigner", "uninstall" -> {
                 if (pending != null) {
-                    result.error("busy", "An installation is already in progress.", null)
+                    result.error("busy", "A package operation is already in progress.", null)
                     return
                 }
                 pending = result
                 try {
+                    if (call.method == "uninstall") {
+                        openUninstaller(requireNotNull(call.arguments as? String))
+                        return
+                    }
                     val paths = if (call.method == "installSplits") {
                         requireNotNull(call.arguments as? List<*>).also { require(it.size >= 2) }
                     } else {
@@ -66,6 +84,31 @@ internal class LocalPackages(private val activity: Activity) : MethodChannel.Met
         }
     }
 
+    // Only query the catalog IDs supplied by Flutter, never the whole device.
+    @Suppress("DEPRECATION")
+    private fun installedApp(id: String): Map<String, Any?>? {
+        val info = try {
+            activity.packageManager.getPackageInfo(id, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            return null
+        }
+        val flags = info.applicationInfo?.flags ?: 0
+        return mapOf(
+            "packageName" to info.packageName,
+            "versionCode" to if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong(),
+            "versionName" to info.versionName,
+            "isSystemApp" to (flags and ApplicationInfo.FLAG_SYSTEM != 0)
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openUninstaller(id: String) {
+        require(id.isNotBlank() && id != activity.packageName) { "Cannot uninstall OpenPelo from itself." }
+        val prompt = Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.fromParts("package", id, null))
+            .putExtra(Intent.EXTRA_RETURN_RESULT, true)
+        activity.startActivityForResult(prompt, UNINSTALL)
+    }
+
     // Diagnose an incompatible update before prompting. Android still verifies the APK at install.
     @Suppress("DEPRECATION")
     private fun checkUpdateSigner(apk: File): Boolean {
@@ -93,7 +136,7 @@ internal class LocalPackages(private val activity: Activity) : MethodChannel.Met
 
     private fun runOperation(block: suspend () -> Boolean) {
         val reply = requireNotNull(pending)
-        operation = CoroutineScope(Dispatchers.Main).launch {
+        scope.launch {
             try {
                 val value = block()
                 if (pending === reply) clear()?.success(value)
@@ -110,7 +153,11 @@ internal class LocalPackages(private val activity: Activity) : MethodChannel.Met
         runOperation { installPackage(activity, files) }
     }
 
-    fun onResult(request: Int): Boolean {
+    fun onResult(request: Int, result: Int): Boolean {
+        if (request == UNINSTALL && pending != null) {
+            clear()?.success(result == Activity.RESULT_OK)
+            return true
+        }
         if (request != SOURCE_SETTINGS || pending == null) return false
         if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
             fail("Allow installs from OpenPelo in Android settings to install this APK.")
@@ -120,8 +167,12 @@ internal class LocalPackages(private val activity: Activity) : MethodChannel.Met
         return true
     }
 
-    fun fail(message: String) {
-        operation?.cancel()
+    fun close() {
+        scope.cancel()
+        fail("The installer activity closed.")
+    }
+
+    private fun fail(message: String) {
         clear()?.error("install", message, null)
     }
 
@@ -129,11 +180,11 @@ internal class LocalPackages(private val activity: Activity) : MethodChannel.Met
         val reply = pending
         pending = null
         staged = emptyList()
-        operation = null
         return reply
     }
 
     companion object {
         private const val SOURCE_SETTINGS = 0x5040
+        private const val UNINSTALL = 0x5041
     }
 }

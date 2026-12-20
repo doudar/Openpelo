@@ -47,18 +47,18 @@ Package names vary by distribution.
 ### On the Peloton tablet
 
 OpenPelo itself requires Android 7 (API 24) or later. For the first install,
-connect the tablet to OpenPelo on your computer, choose **OpenPelo** under
-**App stores**, and install the selected app. You can also download
+connect the tablet to OpenPelo on your computer, choose **App stores**,
+and click **Install** next to **OpenPelo**. You can also download
 `OpenPelo-Android.apk` from [GitHub Releases](../../releases) and choose **Install local APK**.
 Open OpenPelo from the tablet's app launcher and select **This device**.
 
-Select compatible catalog apps and tap **Install or update selected**.
+Tap **Install**, **Update**, or **Reinstall** next to an app to queue it.
 On Android 8 and later, Android may ask you to enable **Allow from this
 source** for OpenPelo. Return to the app and confirm each installation.
 On Android 7, use the tablet's **Unknown sources** setting if required.
 Use **Refresh compatibility catalog** to check the configured sources again.
-Selecting an installed app lets Android apply a compatible update signed by
-the same publisher. A version-pinned catalog entry offers that version.
+Android checks the signing key before applying an update. The catalog shows
+the version available from its configured source, which may be a pinned build.
 
 For OpenPelo itself, choose **Tools → Check For Updates**, then **Download
 update** and **Install update** when a newer signed Android release is
@@ -180,21 +180,28 @@ refresh button, without rechecking the app catalog.
 1. Connect and select a device to populate **Compatible applications**. The
    device tile shows its Android version, API level, CPU information, RAM,
    maximum CPU clock, and storage usage.
-2. Choose a **Category**, read the descriptions, and check the apps you want.
-   Selections remain checked when you change categories. **All apps** shows the
-   full compatible catalog.
-3. Click **Install selected**. OpenPelo downloads and installs the selected
-   apps; follow **ADB activity** for progress and results.
+2. Choose a **Category** and filter by **Status**. To see every installed app
+   in the compatible catalog, choose **All apps** and **Installed**.
+3. Click **Install** next to an app. You can queue other apps while it runs.
+   Each app's buttons stay disabled until its turn finishes. **ADB activity**
+   shows a progress bar and transfer speed per download. When a server omits
+   the file size, the line shows bytes received until the download finishes.
 4. To install an APK you already have, click **Install local APK** and choose
    the `.apk` file on your computer.
+
+For installed apps, **Update** installs the catalog build. If OpenPelo can
+compare versions, it shows **Reinstall** for the same build and disables the
+install button when the device has a newer build. **Uninstall** asks for
+confirmation before removing the app and its local data. System apps and
+OpenPelo itself in **This device** mode have no uninstall button.
 
 **Recommended** opens by default and includes SmartSpin2k, Grupetto, AfferFree,
 Material Files, Lawnchair, Aurora Store, Moonlight, and Google Text-to-Speech
 when compatible and available.
-**Install all recommended** installs the apps shown in that category, without
-including other checked apps or changing your selections. Only one version of
-each app is recommended: the preferred catalog build when compatible, otherwise
-the available legacy build. Other categories are Fitness, Launchers, App stores,
+**Install all recommended** becomes **Install remaining** when some are already
+installed or queued. It skips those apps. OpenPelo recommends the preferred
+compatible build of each app or an available legacy build.
+Other categories are Fitness, Launchers, App stores,
 Browsers, Files, Media & streaming, and Accessibility.
 
 [AfferFree](https://github.com/doudar/AfferFree) shares live
@@ -303,7 +310,7 @@ be located with **Open containing folder**.
 ### 5. View, control, and capture the device screen
 
 The home screen's **Media** section groups the save folder and capture
-controls. On supported desktop platforms, **View** opens a live H.264 screen
+controls. On supported desktop platforms, **Remote Control** opens a live H.264 screen
 viewer using the bundled scrcpy server. OpenPelo does not capture system audio
 or microphone audio in this first version.
 
@@ -311,14 +318,14 @@ or microphone audio in this first version.
 | --- | --- |
 | **Save folder** | Use **Change Location** to choose the computer folder used for media, file downloads, and app-list exports. **Open Folder** opens it in your file browser. |
 | **Screenshot** | Save a PNG picture of the device display to the save folder. The filename includes the date and time. |
-| **View** | Open the live remote-screen viewer. It is configured for 1280 pixels at 30 fps by default; use Tutorial mode for 1920 pixels at 30 fps when the device and connection can sustain it. |
-| **Record MP4 / Stop** (inside View) | Save the live H.264 stream as a video-only MP4 file in the save folder. Keep the device connected until recording stops. |
+| **Remote Control** | Open the live remote-screen viewer. It defaults to 1280 pixels at 30 fps. Use Tutorial mode for 1920 pixels at 30 fps when the device and connection can sustain it. |
+| **Record MP4 / Stop** (inside Remote Control) | Save the live H.264 stream as a video-only MP4 file in the save folder. Keep the device connected until recording stops. |
 | **Record** (on the home screen) | Use the original Android screen-recording method without opening the viewer. Stop this recording before opening the live viewer. |
 
 OpenPelo falls back to a screenshot-based preview when live viewing is not
 available, including unsupported platforms or devices that reject the server.
 
-For tutorials, open **View**, choose **Tutorial**, then **Record MP4**. The preset
+For tutorials, open **Remote Control**, choose **Tutorial**, then **Record MP4**. The preset
 caps the longest edge at 1920 pixels and the frame rate at 30 fps; actual output
 depends on the device. Click, drag, scroll, and type inside the viewer to control
 the Peloton, or use its Back, Home, and Recents buttons. Recordings contain the

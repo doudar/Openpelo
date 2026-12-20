@@ -15,6 +15,7 @@ import '../models/device_file_model.dart';
 import '../models/installed_app_model.dart';
 import 'device_file_parser.dart';
 import 'device_resources_parser.dart';
+import 'package_versions.dart';
 
 class AdbService {
   static const bundledPlatformToolsRevision = '37.0.1';
@@ -1003,6 +1004,74 @@ class AdbService {
       onLog("Failed to set auto-rotation: $e", 'error');
       return false;
     }
+  }
+
+  /// Only pm knows which packages are installed for the owner. A package
+  /// dump can also contain uninstalled apps or apps belonging to other users.
+  Future<List<InstalledAppModel>> catalogInstalledApps(String serial) async {
+    Future<String> read(String command) async {
+      const timeout = Duration(seconds: 10);
+      if (_usesDartClient) {
+        if (_connectedIp == null || serial != '$_connectedIp:$_connectedPort') {
+          throw StateError('Device disconnected');
+        }
+        return Adb.sendSingleCommand(
+          command,
+          ip: _connectedIp!,
+          port: _connectedPort,
+        ).timeout(timeout);
+      }
+      final result = await runAdbCommand(
+        ['-s', serial, 'shell', command],
+        allowFailure: true,
+        logOutput: false,
+        timeout: timeout,
+      );
+      if (result.exitCode != 0) {
+        throw StateError('Android could not list installed packages.');
+      }
+      return result.stdout.toString();
+    }
+
+    // Use Android's system flag. An updated built-in app can also live
+    // under /data/app, so its APK path is insufficient for uninstall actions.
+    const marker = '__OPENPELO_SYSTEM_APPS__';
+    final listing = await read(
+      'pm list packages -3 --user 0 && echo $marker && pm list packages -s --user 0',
+    );
+    final installed = <String, bool>{};
+    final entry = RegExp(r'^package:([\w.]+)$');
+    var system = false;
+    for (final raw in const LineSplitter().convert(listing)) {
+      final line = raw.trim();
+      if (line.isEmpty) continue;
+      if (line == marker) {
+        system = true;
+        continue;
+      }
+      final name = entry.firstMatch(line)?[1];
+      if (name == null) throw const FormatException('Invalid package list.');
+      installed[name] = system;
+    }
+    if (!installed.containsValue(true)) {
+      throw const FormatException('Missing Android system package list.');
+    }
+    Map<String, PackageVersion> versions = const {};
+    try {
+      versions = parsePackageVersions(await read(packageVersionsCommand));
+    } catch (_) {
+      // Some Android builds restrict dumpsys. Keep the installed state.
+    }
+    return [
+      for (final package in installed.entries)
+        InstalledAppModel(
+          packageName: package.key,
+          label: _labelFromPackageName(package.key),
+          isSystemApp: package.value,
+          versionCode: versions[package.key]?.code,
+          versionName: versions[package.key]?.name,
+        ),
+    ];
   }
 
   Future<List<InstalledAppModel>> listInstalledApps(

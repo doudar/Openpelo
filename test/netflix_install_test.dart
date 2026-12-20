@@ -141,6 +141,11 @@ void main() {
     'applies Netflix fixes to the install target after split install',
     () async {
       expect(await install(), 1);
+      final transfers = provider.logs.where((entry) => entry.tag == 'download');
+      expect(transfers.map((entry) => entry.message), [
+        allOf(startsWith('Netflix (1/2) '), contains('100%')),
+        allOf(startsWith('Netflix (2/2) '), contains('100%')),
+      ]);
       expect(adb.commands.first, startsWith('-s bike install-multiple -r '));
       expect(adb.commands.skip(1), [
         ..._checks,

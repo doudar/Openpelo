@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/device_model.dart';
+import '../models/installed_app_model.dart';
 
 class LocalPackages {
   static const _channel = MethodChannel('com.doudar.openpelo/packages');
@@ -22,6 +23,31 @@ class LocalPackages {
       supportedAbis: (info['abis'] as List).cast<String>(),
     );
   }
+
+  Future<List<InstalledAppModel>> catalogInstalledApps(
+    Iterable<String> packageIds,
+  ) async {
+    final ids = packageIds.toSet().toList();
+    if (ids.isEmpty) return const [];
+    final apps = await _channel.invokeListMethod<Map>(
+      'catalogInstalledApps',
+      ids,
+    );
+    if (apps == null) throw StateError('Missing Android package list.');
+    return [
+      for (final app in apps)
+        InstalledAppModel(
+          packageName: app['packageName'] as String,
+          label: app['packageName'] as String,
+          isSystemApp: app['isSystemApp'] as bool,
+          versionCode: app['versionCode'] as int?,
+          versionName: app['versionName'] as String?,
+        ),
+    ];
+  }
+
+  Future<bool> uninstall(String packageName) async =>
+      await _channel.invokeMethod<bool>('uninstall', packageName) ?? false;
 
   Future<Directory> stagingDirectory() async {
     final cache = await getTemporaryDirectory();

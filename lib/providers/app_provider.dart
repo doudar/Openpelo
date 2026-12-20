@@ -23,6 +23,7 @@ import '../services/app_categories.dart' as categories;
 import '../services/scrcpy_service.dart';
 import '../services/device_file_parser.dart';
 import '../services/desktop_update.dart';
+import '../services/download_progress.dart';
 import '../services/local_packages.dart';
 import '../services/catalog_download.dart';
 import '../models/app_model.dart';
@@ -36,11 +37,17 @@ import 'package:intl/intl.dart';
 typedef FileDownload =
     Future<bool> Function(Uri url, File file, {void Function(int)? onBytes});
 
+enum AppStatusFilter { all, installed, uninstalled }
+
 class LogEntry {
   final String timestamp;
-  final String message;
+  final String _message;
   final String tag;
-  LogEntry(this.timestamp, this.message, this.tag);
+  final DownloadProgress? progress;
+  LogEntry(this.timestamp, this._message, this.tag, {this.progress});
+
+  String get message =>
+      progress == null ? _message : '$_message ${progress!.value}';
 }
 
 class AppProvider with ChangeNotifier {
@@ -53,7 +60,7 @@ class AppProvider with ChangeNotifier {
   final ConfigService _configService;
   final CatalogService _catalogService;
   final LocalPackages _localPackages;
-  late final FileDownload _downloadFile;
+  final FileDownload? _downloadOverride;
   DeviceModel? localDevice;
   bool _usingLocalDevice = false;
   bool get usingLocalDevice => _usingLocalDevice;
@@ -64,8 +71,15 @@ class AppProvider with ChangeNotifier {
   bool isCheckingCatalog = false;
   String? catalogStatus;
   Map<String, String> catalogUnavailable = {};
-  DeviceModel? _catalogTarget;
-  final Set<String> _catalogSelections = {};
+  int _inventoryGeneration = 0;
+  DeviceModel? _inventoryTarget;
+  Map<String, InstalledAppModel>? _installedApps;
+  bool get hasInstalledAppInfo =>
+      _inventoryTarget == catalogDevice && _installedApps != null;
+
+  final _pendingCatalogApps = <String>{};
+  Future<void> _catalogTail = Future.value();
+  String? _activeCatalogKey;
   static final Uri _openpeloLatestReleaseApiUri = Uri.https(
     'api.github.com',
     '/repos/doudar/openpelo/releases/latest',
@@ -83,6 +97,8 @@ class AppProvider with ChangeNotifier {
   List<DeviceModel> devices = [];
   Map<String, AppModel> availableApps = {};
   String _selectedAppCategory = 'Recommended';
+  AppStatusFilter _appStatusFilter = AppStatusFilter.all;
+  AppStatusFilter get appStatusFilter => _appStatusFilter;
 
   List<String> get appCategories => [
     'Recommended',
@@ -100,14 +116,27 @@ class AppProvider with ChangeNotifier {
 
   List<AppModel> get visibleApps {
     final category = selectedAppCategory;
-    if (category == 'Recommended') return recommendedApps;
-    return availableApps.values
-        .where((app) => category == 'All apps' || app.category == category)
-        .toList();
+    final apps = category == 'Recommended'
+        ? recommendedApps
+        : availableApps.values.where(
+            (app) => category == 'All apps' || app.category == category,
+          );
+    if (appStatusFilter == AppStatusFilter.all) return apps.toList();
+    if (!hasInstalledAppInfo) return [];
+    return apps.where((app) {
+      if (app.androidPackage == null) return false;
+      return (installedAppFor(app) != null) ==
+          (appStatusFilter == AppStatusFilter.installed);
+    }).toList();
   }
 
-  int get selectedAppCount =>
-      availableApps.values.where((app) => app.isSelected).length;
+  void setAppStatusFilter(AppStatusFilter filter) {
+    _appStatusFilter = filter;
+    notifyListeners();
+  }
+
+  InstalledAppModel? installedAppFor(AppModel app) =>
+      hasInstalledAppInfo ? _installedApps![app.catalogKey] : null;
 
   void setAppCategory(String category) {
     if (!appCategories.contains(category)) return;
@@ -126,10 +155,11 @@ class AppProvider with ChangeNotifier {
   String statusMessage = "Checking device connection...";
   bool _operationBusy = false;
   bool _maintainingWireless = false;
-  bool get isBusy =>
+  bool get _otherOperationBusy =>
       _operationBusy ||
       _maintainingWireless ||
       (isPreparingUpdate && updatePackage == DesktopPackage.android);
+  bool get isBusy => _pendingCatalogApps.isNotEmpty || _otherOperationBusy;
   late final WirelessConnectionManager _wirelessConnections;
   String? _selectedDeviceIdentity;
   bool _disposed = false;
@@ -163,8 +193,8 @@ class AppProvider with ChangeNotifier {
   }) : _adbService = adbService ?? AdbService(onLog: (m, t) {}),
        _configService = configService ?? ConfigService(),
        _localPackages = localPackages ?? LocalPackages(),
+       _downloadOverride = downloadFile,
        _catalogService = catalogService ?? CatalogService() {
-    _downloadFile = downloadFile ?? _downloadToFile;
     _wirelessConnections = WirelessConnectionManager(
       adb: _adbService,
       save: (data) async {
@@ -245,10 +275,10 @@ class AppProvider with ChangeNotifier {
 
   static const int _maxLogLines = 300;
 
-  void _onLog(String message, String tag) {
+  void _onLog(String message, String tag, {DownloadProgress? progress}) {
     if (_disposed) return;
     final time = DateFormat('HH:mm:ss').format(DateTime.now());
-    logs.add(LogEntry('[$time]', message, tag));
+    logs.add(LogEntry('[$time]', message, tag, progress: progress));
     if (logs.length > _maxLogLines) {
       logs = logs.sublist(logs.length - _maxLogLines);
     }
@@ -304,7 +334,7 @@ class AppProvider with ChangeNotifier {
 
   void _setBusy(bool value) {
     _operationBusy = value;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   bool get isUpdateAvailable {
@@ -420,6 +450,8 @@ class AppProvider with ChangeNotifier {
           (url, file) => _downloadFile(
             url,
             file,
+            label: update.package.filename,
+            totalBytes: update.size,
             onBytes: (count) {
               final percent = (100 * count ~/ update.size).clamp(0, 100);
               if (!_disposed && updatePercent != percent) {
@@ -599,6 +631,7 @@ class AppProvider with ChangeNotifier {
           selectedDevice = null;
           availableApps = {};
           _catalogGeneration++;
+          _clearInstalledApps();
           isCheckingCatalog = false;
           catalogStatus = null;
         } else {
@@ -657,8 +690,7 @@ class AppProvider with ChangeNotifier {
   Future<void> _loadApps({bool force = false}) async {
     final generation = ++_catalogGeneration;
     final target = catalogDevice;
-    if (_catalogTarget != target) _catalogSelections.clear();
-    _catalogTarget = target;
+    _clearInstalledApps();
     availableApps = {};
     catalogUnavailable = {};
     if (target == null || target.apiLevel == null) {
@@ -687,13 +719,6 @@ class AppProvider with ChangeNotifier {
         return;
       }
       availableApps = catalog.forDevice(target);
-      final validSelections = <String>{};
-      for (final app in availableApps.values) {
-        final key = _catalogSelectionKey(app);
-        app.isSelected = _catalogSelections.contains(key);
-        if (app.isSelected) validSelections.add(key);
-      }
-      _catalogSelections.retainAll(validSelections);
       catalogUnavailable = catalog.unavailable;
       final hidden = catalog.verifiedApps.length - availableApps.length;
       catalogStatus =
@@ -702,6 +727,7 @@ class AppProvider with ChangeNotifier {
       for (final entry in catalog.unavailable.entries) {
         _onLog('Catalog: ${entry.key}: ${entry.value}', 'info');
       }
+      await refreshInstalledApps();
     } catch (error) {
       if (!_disposed && generation == _catalogGeneration) {
         catalogStatus = 'Could not check the catalog. Use Refresh to retry.';
@@ -715,10 +741,49 @@ class AppProvider with ChangeNotifier {
     }
   }
 
-  Future<void> refreshCatalog() => _loadApps(force: true);
+  Future<void> refreshCatalog() async {
+    if (_pendingCatalogApps.isEmpty) await _loadApps(force: true);
+  }
+
+  void _clearInstalledApps() {
+    _inventoryGeneration++;
+    _inventoryTarget = null;
+    _installedApps = null;
+  }
+
+  /// Query once per catalog load or package change, never on the ADB heartbeat.
+  Future<void> refreshInstalledApps() async {
+    final target = catalogDevice;
+    if (_disposed || target == null) return;
+    final packages = {
+      for (final app in availableApps.values) ?app.androidPackage,
+    };
+    if (packages.isEmpty) return;
+    final generation = ++_inventoryGeneration;
+    bool current() =>
+        !_disposed &&
+        generation == _inventoryGeneration &&
+        catalogDevice == target;
+    try {
+      final installed = target.transport == 'local'
+          ? await _localPackages.catalogInstalledApps(packages)
+          : await _adbService.catalogInstalledApps(target.serial);
+      if (!current()) return;
+      _inventoryTarget = target;
+      _installedApps = {
+        for (final app in installed)
+          if (packages.contains(app.packageName)) app.packageName: app,
+      };
+      notifyListeners();
+    } catch (error) {
+      if (!current()) return;
+      _clearInstalledApps();
+      _onLog('Could not check installed apps: $error', 'error');
+    }
+  }
 
   /// Volatile resource readings are separate from device/catalog identity so
-  /// changing free RAM or disk space cannot reset the APK list or selections.
+  /// changing free RAM or disk space cannot reset the APK list or filters.
   Future<void> refreshDeviceResources({bool force = false}) async {
     if (_disposed) return;
     final target = selectedDevice;
@@ -778,30 +843,11 @@ class AppProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  void setAppSelected(String appName, bool selected) {
-    final app = availableApps[appName];
-    if (app == null || app.isSelected == selected) return;
-    app.isSelected = selected;
-    final key = _catalogSelectionKey(app);
-    if (selected) {
-      _catalogSelections.add(key);
-    } else {
-      _catalogSelections.remove(key);
-    }
-    notifyListeners();
-  }
-
-  String _catalogSelectionKey(AppModel app) => jsonEncode([
-    app.name,
-    app.url,
-    app.resolvedDownloadUrl,
-    if (app.splits.isNotEmpty) app.splits,
-    app.metadata?.toJson(),
-  ]);
-
   Future<void> refresh() async {
     if (usingLocalDevice) return refreshCatalog();
+    final generation = _catalogGeneration;
     await _checkDevices();
+    if (generation == _catalogGeneration) await refreshInstalledApps();
   }
 
   Future<void> connectUsb() async {
@@ -846,18 +892,49 @@ class AppProvider with ChangeNotifier {
     return headers;
   }
 
-  Future<bool> _downloadToFile(
+  Future<bool> _downloadFile(
     Uri uri,
     File file, {
+    required String label,
+    int? totalBytes,
     void Function(int)? onBytes,
   }) async {
+    final progress = DownloadProgress(totalBytes: totalBytes);
+    _onLog(label, 'download', progress: progress);
+    void receive(int count, [int? total]) {
+      progress.receive(count, total);
+      onBytes?.call(count);
+    }
+
+    var success = false;
+    try {
+      final override = _downloadOverride;
+      success = override == null
+          ? await _downloadToFile(uri, file, receive)
+          : await override(uri, file, onBytes: receive);
+      return success;
+    } finally {
+      progress.finish(success);
+    }
+  }
+
+  Future<bool> _downloadToFile(
+    Uri uri,
+    File file,
+    void Function(int, int?) receive,
+  ) async {
     if (uri.scheme.toLowerCase() != 'https') {
       _onLog('Refusing non-HTTPS download: $uri', 'error');
       return false;
     }
     final headers = _buildDownloadHeaders(uri);
     if (preferWindowsCurl(uri)) {
-      return _downloadToFileWithWindowsCurl(uri, file, headers: headers);
+      return _downloadToFileWithWindowsCurl(
+        uri,
+        file,
+        receive,
+        headers: headers,
+      );
     }
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 30);
@@ -886,13 +963,18 @@ class AppProvider with ChangeNotifier {
         await file.parent.create(recursive: true);
       }
 
+      final total =
+          response.compressionState ==
+              HttpClientResponseCompressionState.decompressed
+          ? null
+          : response.contentLength;
       final sink = file.openWrite();
       var count = 0;
       try {
         await sink.addStream(
           response.timeout(const Duration(seconds: 60)).map((chunk) {
             count += chunk.length;
-            onBytes?.call(count);
+            receive(count, total);
             return chunk;
           }),
         );
@@ -906,7 +988,12 @@ class AppProvider with ChangeNotifier {
           "TLS handshake failed. Retrying download with Windows curl...",
           'info',
         );
-        return _downloadToFileWithWindowsCurl(uri, file, headers: headers);
+        return _downloadToFileWithWindowsCurl(
+          uri,
+          file,
+          receive,
+          headers: headers,
+        );
       }
       _onLog("Download error: $e", 'error');
       return false;
@@ -1006,7 +1093,7 @@ class AppProvider with ChangeNotifier {
     });
 
     if (outputPath != null) {
-      args.addAll(['-o', outputPath]);
+      args.addAll(['--dump-header', '-', '-o', outputPath]);
     }
 
     args.add(uri.toString());
@@ -1040,7 +1127,8 @@ class AppProvider with ChangeNotifier {
 
   Future<bool> _downloadToFileWithWindowsCurl(
     Uri uri,
-    File file, {
+    File file,
+    void Function(int, int?) receive, {
     required Map<String, String> headers,
   }) async {
     try {
@@ -1054,15 +1142,14 @@ class AppProvider with ChangeNotifier {
         outputPath: file.path,
       );
 
-      final result = await Process.run('curl.exe', args);
-      if (result.exitCode == 0 && await file.exists()) {
+      final process = await Process.start('curl.exe', args);
+      final (code, error) = await monitorCurlDownload(process, file, receive);
+      if (code == 0 && await file.exists()) {
+        receive(await file.length(), null);
         return true;
       }
 
-      _onLog(
-        "Windows curl download failed (${result.exitCode}): ${result.stderr}",
-        'error',
-      );
+      _onLog("Windows curl download failed ($code): $error", 'error');
       return false;
     } catch (e) {
       _onLog("Windows curl download error: $e", 'error');
@@ -1121,30 +1208,126 @@ class AppProvider with ChangeNotifier {
     return retryInstall();
   }
 
-  Future<void> installSelectedApps(
-    Future<bool> Function(String appName) onConfirmReinstall,
-  ) => installCatalogApps(
-    availableApps.values.where((app) => app.isSelected).toList(),
-    onConfirmReinstall,
-  );
+  bool get canQueueCatalogActions =>
+      !_disposed &&
+      catalogDevice != null &&
+      !_otherOperationBusy &&
+      !isCheckingCatalog;
+
+  bool isCatalogAppPending(AppModel app) =>
+      _pendingCatalogApps.contains(app.catalogKey);
+
+  bool isCatalogAppActive(AppModel app) => _activeCatalogKey == app.catalogKey;
+
+  bool canQueueCatalogApp(AppModel app) =>
+      canQueueCatalogActions &&
+      availableApps[app.name] == app &&
+      !isCatalogAppPending(app);
+
+  bool canUninstallCatalogApp(AppModel app) =>
+      installedAppFor(app)?.isSystemApp == false &&
+      !(catalogDevice?.transport == 'local' &&
+          app.catalogKey == 'com.doudar.openpelo');
+
+  /// Reserve the package synchronously, then serialize work on the captured
+  /// target. Other catalog rows stay actionable while device switching waits.
+  Future<void> queueCatalogAction(
+    AppModel app, {
+    required bool uninstall,
+    required Future<bool> Function(String) onConfirmReinstall,
+  }) {
+    final target = catalogDevice;
+    bool allowed() => uninstall
+        ? canUninstallCatalogApp(app)
+        : app.installAction(installedAppFor(app)) !=
+              CatalogInstallAction.newerInstalled;
+    if (target == null || !canQueueCatalogApp(app) || !allowed()) {
+      return Future.value();
+    }
+    final key = app.catalogKey;
+    _pendingCatalogApps.add(key);
+    final work = _catalogTail.then((_) async {
+      try {
+        if (_disposed ||
+            catalogDevice != target ||
+            availableApps[app.name] != app) {
+          _onLog('Skipped ${app.name}: device or catalog changed.', 'info');
+          return;
+        }
+        // A preceding job may have refreshed the package list while waiting.
+        if (!allowed()) {
+          _onLog('Skipped ${app.name}: installed app status changed.', 'info');
+          return;
+        }
+        _activeCatalogKey = key;
+        notifyListeners();
+        if (uninstall) {
+          await _uninstallPackage(target, key);
+        } else {
+          await _installCatalogApps(target, [app], onConfirmReinstall);
+        }
+      } catch (error) {
+        _onLog('${app.name}: $error', 'error');
+      } finally {
+        if (_activeCatalogKey == key && catalogDevice == target) {
+          await refreshInstalledApps();
+        }
+        _activeCatalogKey = null;
+        _pendingCatalogApps.remove(key);
+        if (!_disposed) notifyListeners();
+      }
+    });
+    _catalogTail = work;
+    _onLog(
+      'Queued ${uninstall ? 'uninstall' : 'install'}: ${app.name}',
+      'info',
+    );
+    return work;
+  }
+
+  List<AppModel> get missingRecommendedApps => recommendedApps
+      .where((app) => installedAppFor(app) == null && !isCatalogAppPending(app))
+      .toList();
 
   Future<void> installRecommendedApps(
     Future<bool> Function(String appName) onConfirmReinstall,
-  ) => installCatalogApps(recommendedApps, onConfirmReinstall);
+  ) async {
+    await Future.wait([
+      for (final app in missingRecommendedApps)
+        queueCatalogAction(
+          app,
+          uninstall: false,
+          onConfirmReinstall: onConfirmReinstall,
+        ),
+    ]);
+  }
 
-  /// Both install actions use the same checks and capture a fixed batch.
+  /// Direct batches (MCP) remain exclusive and report the installed count.
   Future<int> installCatalogApps(
     List<AppModel> apps,
     Future<bool> Function(String appName) onConfirmReinstall,
   ) async {
     final target = catalogDevice;
-    if (_disposed || target == null || isBusy) return 0;
-    final appsToInstall = List<AppModel>.of(apps);
-    if (appsToInstall.isEmpty) return 0;
-    var installedCount = 0;
-
+    if (_disposed || target == null || isBusy || apps.isEmpty) return 0;
     _setBusy(true);
+    try {
+      return await _installCatalogApps(
+        target,
+        List.of(apps),
+        onConfirmReinstall,
+      );
+    } finally {
+      if (catalogDevice == target) await refreshInstalledApps();
+      _setBusy(false);
+    }
+  }
 
+  Future<int> _installCatalogApps(
+    DeviceModel target,
+    List<AppModel> appsToInstall,
+    Future<bool> Function(String appName) onConfirmReinstall,
+  ) async {
+    var installedCount = 0;
     try {
       installBatch:
       for (final app in appsToInstall) {
@@ -1153,7 +1336,6 @@ class AppProvider with ChangeNotifier {
             ? await CatalogResolver(_readRelease).resolve(app)
             : CatalogDownload(app.resolvedDownloadUrl!, sha256: app.sha256);
         final splits = app.splitsForDevice(target.installAbis);
-        _onLog("Downloading ${app.name} from ${download.url}...", 'info');
         final local = target.transport == 'local';
         final tempDir = await _localPackages.stagingDirectory();
         try {
@@ -1168,7 +1350,14 @@ class AppProvider with ChangeNotifier {
             final hash = index == 0
                 ? app.sha256 ?? source.sha256
                 : source.sha256;
-            if (!await _downloadFile(Uri.parse(source.url), file) ||
+            final label = splits.isEmpty
+                ? app.name
+                : '${app.name} (${index + 1}/${sources.length})';
+            if (!await _downloadFile(
+                  Uri.parse(source.url),
+                  file,
+                  label: label,
+                ) ||
                 !await _validateDownloadedApk(file, hash)) {
               continue installBatch;
             }
@@ -1177,10 +1366,18 @@ class AppProvider with ChangeNotifier {
           final metadata = await _checkApkForDevice(
             files,
             target,
-            expectedPackage: app.packageId,
+            expectedPackage: app.androidPackage,
             splitNames: splits.keys,
           );
           if (metadata == null) continue;
+          final installedCode = installedAppFor(app)?.versionCode;
+          final downloadedCode = metadata.versionCode;
+          if (installedCode != null &&
+              downloadedCode != null &&
+              downloadedCode < installedCode) {
+            _onLog('Skipped ${app.name}: a newer build is installed.', 'info');
+            continue;
+          }
           _onLog("Installing ${app.name}...", 'info');
           if (local) {
             final installed = files.length == 1
@@ -1201,7 +1398,7 @@ class AppProvider with ChangeNotifier {
             final output = await _resolveInstallConflictIfNeeded(
               output: await install(),
               appName: app.name,
-              packageHint: app.packageId,
+              packageHint: app.androidPackage,
               deviceSerial: target.serial,
               onConfirmReinstall: onConfirmReinstall,
               retryInstall: install,
@@ -1221,8 +1418,6 @@ class AppProvider with ChangeNotifier {
       }
     } catch (e) {
       _logInstallFailure(e);
-    } finally {
-      _setBusy(false);
     }
     return installedCount;
   }
@@ -1296,6 +1491,7 @@ class AppProvider with ChangeNotifier {
     } catch (e) {
       _logInstallFailure(e);
     } finally {
+      if (catalogDevice == target) await refreshInstalledApps();
       _setBusy(false);
     }
     return false;
@@ -1878,24 +2074,38 @@ class AppProvider with ChangeNotifier {
   }
 
   Future<bool> uninstallInstalledApp(String packageName) async {
-    if (selectedDevice == null) return false;
+    final target = selectedDevice;
+    if (target == null || isBusy) return false;
     _setBusy(true);
     try {
-      final output = await _adbService.uninstallPackage(
-        selectedDevice!.serial,
-        packageName,
-      );
-      final ok = output.contains('Success');
+      return await _uninstallPackage(target, packageName);
+    } finally {
+      if (catalogDevice == target) await refreshInstalledApps();
+      _setBusy(false);
+    }
+  }
+
+  Future<bool> _uninstallPackage(DeviceModel target, String packageName) async {
+    if (target.transport == 'local') {
+      final ok = await _localPackages.uninstall(packageName);
       _onLog(
-        ok
-            ? "Uninstalled $packageName"
-            : "Failed to uninstall $packageName: $output",
+        ok ? "Uninstalled $packageName" : "Uninstall canceled for $packageName",
         ok ? 'info' : 'error',
       );
       return ok;
-    } finally {
-      _setBusy(false);
     }
+    final output = await _adbService.uninstallPackage(
+      target.serial,
+      packageName,
+    );
+    final ok = output.contains('Success');
+    _onLog(
+      ok
+          ? "Uninstalled $packageName"
+          : "Failed to uninstall $packageName: $output",
+      ok ? 'info' : 'error',
+    );
+    return ok;
   }
 
   Future<String?> exportInstalledApps(List<InstalledAppModel> apps) async {

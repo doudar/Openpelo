@@ -81,8 +81,8 @@ void main() {
         description: '',
         url: 'https://example.org/a.apk',
       );
-      app.isSelected = true;
       provider.availableApps = {'App': app};
+      provider.setAppStatusFilter(AppStatusFilter.installed);
       final initial = provider.refreshDeviceResources();
       await provider.refreshDeviceResources(force: true);
       expect(adb.requests, hasLength(1));
@@ -100,7 +100,7 @@ void main() {
       await manual;
       expect(provider.selectedDeviceResources.ramAvailableBytes, 200);
       expect(provider.availableApps['App'], same(app));
-      expect(app.isSelected, isTrue);
+      expect(provider.appStatusFilter, AppStatusFilter.installed);
     },
   );
 }

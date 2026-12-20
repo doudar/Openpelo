@@ -1,8 +1,41 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/models/apk_metadata.dart';
+import 'package:openpelo/models/installed_app_model.dart';
 
 void main() {
+  test(
+    'catalog actions prefer Android build codes and handle missing versions',
+    () {
+      final app = AppModel(
+        name: 'Reader',
+        description: '',
+        url: '',
+        metadata: ApkMetadata(
+          minSdk: 21,
+          nativeAbis: [],
+          versionCode: 10,
+          versionName: '1.0',
+        ),
+      );
+      CatalogInstallAction action(int? code, String? name) => app.installAction(
+        InstalledAppModel(
+          packageName: 'example.reader',
+          label: 'Reader',
+          isSystemApp: false,
+          versionCode: code,
+          versionName: name,
+        ),
+      );
+      expect(app.installAction(null), CatalogInstallAction.install);
+      expect(action(9, '1.0'), CatalogInstallAction.update);
+      expect(action(10, '1.0'), CatalogInstallAction.reinstall);
+      expect(action(11, null), CatalogInstallAction.newerInstalled);
+      expect(action(null, '1.0'), CatalogInstallAction.reinstall);
+      expect(action(null, null), CatalogInstallAction.update);
+    },
+  );
+
   test('keeps release asset metadata separate from Android package ID', () {
     final app = AppModel.fromJson('Example', {
       'url': 'https://example.com/app.apk',

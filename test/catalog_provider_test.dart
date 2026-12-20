@@ -4,6 +4,7 @@ import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/models/apk_metadata.dart';
 import 'package:openpelo/models/device_model.dart';
 import 'package:openpelo/models/device_resources.dart';
+import 'package:openpelo/models/installed_app_model.dart';
 import 'package:openpelo/services/adb_service.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/services/catalog_service.dart';
@@ -16,6 +17,10 @@ class TestConfig extends ConfigService {
 
 class NoResourceAdb extends AdbService {
   NoResourceAdb() : super(onLog: (_, _) {});
+  List<InstalledAppModel> installed = [];
+  @override
+  Future<List<InstalledAppModel>> catalogInstalledApps(String serial) async =>
+      installed;
   @override
   Future<DeviceResources> getDeviceResources(String serial) async =>
       const DeviceResources();
@@ -136,12 +141,13 @@ void main() {
   );
 
   test(
-    'same-device refresh preserves checked APKs but source changes clear them',
+    'same-device refresh keeps the filter and rescans installed packages',
     () async {
       final catalog = PendingCatalog();
+      final adb = NoResourceAdb();
       final provider = AppProvider(
         configService: TestConfig(),
-        adbService: NoResourceAdb(),
+        adbService: adb,
         catalogService: catalog,
       );
       addTearDown(provider.dispose);
@@ -156,6 +162,7 @@ void main() {
         name: 'App',
         description: '',
         url: url,
+        packageId: 'org.test.app',
       ).withProbe(ApkMetadata(minSdk: 21, nativeAbis: []), url);
       provider.selectDevice(device);
       await Future<void>.delayed(Duration.zero);
@@ -163,21 +170,32 @@ void main() {
         CatalogSnapshot({'App': app('https://example.org/v1.apk')}, {}),
       );
       await Future<void>.delayed(Duration.zero);
-      provider.setAppSelected('App', true);
+      provider.setAppCategory('All apps');
+      provider.setAppStatusFilter(AppStatusFilter.installed);
+      expect(provider.visibleApps, isEmpty);
+      adb.installed = const [
+        InstalledAppModel(
+          packageName: 'org.test.app',
+          label: 'App',
+          isSystemApp: false,
+        ),
+      ];
       final refresh = provider.refreshCatalog();
       await Future<void>.delayed(Duration.zero);
       catalog.pending[1].complete(
         CatalogSnapshot({'App': app('https://example.org/v1.apk')}, {}),
       );
       await refresh;
-      expect(provider.availableApps['App']!.isSelected, isTrue);
+      expect(provider.visibleApps.single.name, 'App');
+      adb.installed = [];
       final changed = provider.refreshCatalog();
       await Future<void>.delayed(Duration.zero);
       catalog.pending[2].complete(
         CatalogSnapshot({'App': app('https://example.org/v2.apk')}, {}),
       );
       await changed;
-      expect(provider.availableApps['App']!.isSelected, isFalse);
+      expect(provider.visibleApps, isEmpty);
+      expect(provider.appStatusFilter, AppStatusFilter.installed);
     },
   );
 }

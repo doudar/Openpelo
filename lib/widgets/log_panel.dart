@@ -14,7 +14,7 @@ class LogPanel extends StatefulWidget {
 class _LogPanelState extends State<LogPanel> {
   final ScrollController _scrollController = ScrollController();
   bool _autoScroll = true;
-  int _lastLogCount = 0;
+  LogEntry? _lastEntry;
 
   @override
   void dispose() {
@@ -51,9 +51,9 @@ class _LogPanelState extends State<LogPanel> {
           Consumer<AppProvider>(
             builder: (context, provider, child) {
               final logs = provider.logs;
-              // Only scroll when new logs are added, not on every rebuild
-              if (logs.length != _lastLogCount) {
-                _lastLogCount = logs.length;
+              // The activity log rotates once full, so its length can stay fixed.
+              if (logs.lastOrNull != _lastEntry) {
+                _lastEntry = logs.lastOrNull;
                 WidgetsBinding.instance.addPostFrameCallback(
                   (_) => _scrollToBottom(),
                 );
@@ -74,9 +74,8 @@ class _LogPanelState extends State<LogPanel> {
                   itemCount: logs.length,
                   itemBuilder: (context, index) {
                     final entry = logs[index];
-                    final color = _colorForTag(entry.tag, colorScheme);
-
-                    return Text.rich(
+                    final progress = entry.progress;
+                    Widget line() => Text.rich(
                       TextSpan(
                         children: [
                           TextSpan(
@@ -87,13 +86,26 @@ class _LogPanelState extends State<LogPanel> {
                           ),
                           TextSpan(
                             text: entry.message,
-                            style: TextStyle(color: color),
+                            style: TextStyle(
+                              color: _colorForTag(entry.tag, colorScheme),
+                            ),
                           ),
                         ],
                       ),
+                      maxLines: progress == null ? null : 1,
                       style: const TextStyle(
                         fontFamily: 'Consolas',
+                        fontFamilyFallback: ['Menlo', 'monospace'],
                         fontSize: 12,
+                      ),
+                    );
+                    if (progress == null) return line();
+                    return ValueListenableBuilder<String>(
+                      valueListenable: progress,
+                      builder: (context, value, child) => FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: line(),
                       ),
                     );
                   },

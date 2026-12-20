@@ -1,4 +1,7 @@
 import 'apk_metadata.dart';
+import 'installed_app_model.dart';
+
+enum CatalogInstallAction { install, update, reinstall, newerInstalled }
 
 /// A release URL and its matching checksum must travel together.
 class CatalogDownload {
@@ -27,7 +30,26 @@ class AppModel {
   final int recommendationPriority;
   final ApkMetadata? metadata;
   final String? resolvedDownloadUrl;
-  bool isSelected = false;
+
+  String? get androidPackage => packageId ?? metadata?.packageId;
+
+  /// Variants of the same Android package share one installation and queue slot.
+  String get catalogKey => androidPackage ?? name;
+
+  CatalogInstallAction installAction(InstalledAppModel? installed) {
+    if (installed == null) return CatalogInstallAction.install;
+    final current = installed.versionCode;
+    final available = metadata?.versionCode;
+    // Android orders releases by version code. Display names can be reused.
+    if (current != null && available != null) {
+      if (current > available) return CatalogInstallAction.newerInstalled;
+      if (current == available) return CatalogInstallAction.reinstall;
+    } else if (installed.versionName?.isNotEmpty == true &&
+        installed.versionName == metadata?.versionName) {
+      return CatalogInstallAction.reinstall;
+    }
+    return CatalogInstallAction.update;
+  }
 
   AppModel({
     required this.name,

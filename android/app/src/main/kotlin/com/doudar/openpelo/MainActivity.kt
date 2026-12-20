@@ -22,7 +22,7 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.doudar.openpelo/packages")
             .setMethodCallHandler(null)
-        packages.fail("The installer activity closed.")
+        packages.close()
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.doudar.openpelo/adb")
             .setMethodCallHandler(null)
         adb?.close()
@@ -31,6 +31,6 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (!packages.onResult(requestCode)) super.onActivityResult(requestCode, resultCode, data)
+        if (!packages.onResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
     }
 }
