@@ -11,7 +11,6 @@ the documentation screenshots. For installation and everyday use, see the
 - Flutter 3.44.4 or newer
 - Dart 3.10 or newer
 - Platform prerequisites from Flutter's desktop setup guide
-- `libsecret-1-dev` on Ubuntu or the equivalent libsecret development package on Linux
 - Inno Setup 6 when creating the Windows installer
 
 ```powershell
@@ -155,7 +154,7 @@ available. CI signature checks do not establish these hardware results.
 
 For [MCP tools](docs/mcp.md), reuse the app provider and register typed inputs
 in `lib/mcp`. Keep destructive operations behind desktop confirmation and
-recheck the target after asynchronous lookups. Add authenticated client tests in
+recheck the target after asynchronous lookups. Add local MCP client tests in
 `test/mcp_server_test.dart`. They use loopback and a simulated tablet.
 
 Review catalog changes carefully. Downloads must use HTTPS and are checked for

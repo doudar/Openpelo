@@ -80,14 +80,14 @@ Future<void> restoreMcpServer(BuildContext home, AppProvider app) =>
 void showMcpSettings(BuildContext home, AppProvider app) {
   final host = app.mcp;
   var allowControl = false;
-  String? copied;
+  var copied = false;
 
   showDialog<void>(
     context: home,
     builder: (dialog) => StatefulBuilder(
       builder: (context, update) {
         Future<void> toggle() async {
-          update(() => copied = null);
+          update(() => copied = false);
           if (host.enabled) {
             await host.stop();
           } else {
@@ -98,14 +98,6 @@ void showMcpSettings(BuildContext home, AppProvider app) {
           }
         }
 
-        Widget copy(String label, String value) => OutlinedButton.icon(
-          icon: Icon(copied == label ? Icons.check : Icons.copy, size: 18),
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: value));
-            if (context.mounted) update(() => copied = label);
-          },
-          label: Text(copied == label ? 'Copied $label' : 'Copy $label'),
-        );
         return ListenableBuilder(
           listenable: host,
           builder: (context, _) {
@@ -141,7 +133,7 @@ void showMcpSettings(BuildContext home, AppProvider app) {
                     const SizedBox(height: 12),
                     if (!host.enabled) ...[
                       const Text(
-                        'Let an AI Agent on this computer use OpenPelo. Read-only access includes device serials, installed apps, shared file names and diagnostics.',
+                        'Let an AI Agent use OpenPelo. Any app on this computer can connect without a token and read device serials, installed apps, shared file names and diagnostics.',
                       ),
                       const SizedBox(height: 12),
                       SwitchListTile.adaptive(
@@ -152,16 +144,16 @@ void showMcpSettings(BuildContext home, AppProvider app) {
                             : (v) => update(() => allowControl = v),
                         title: const Text('Allow control'),
                         subtitle: const Text(
-                          'Clients can operate the screen and change the tablet. Sensitive tools such as uninstall, file deletion and screenshots ask for approval here.',
+                          'Local apps can operate the tablet. OpenPelo asks before sensitive actions such as uninstalling apps, deleting files or taking screenshots.',
                         ),
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'The server listens only on this computer. OpenPelo will restart it with the same token and access mode each time you open the app.',
+                        'OpenPelo will restart the server in the same access mode each time you open the app.',
                       ),
                     ] else if (host.running) ...[
                       const Text(
-                        'Choose Streamable HTTP in your MCP client and use this endpoint.',
+                        'Choose Streamable HTTP in your MCP client and paste this URL. Leave authentication off.',
                       ),
                       const SizedBox(height: 8),
                       SelectableText(
@@ -169,17 +161,21 @@ void showMcpSettings(BuildContext home, AppProvider app) {
                         style: theme.textTheme.titleMedium,
                       ),
                       const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 6,
-                        children: [
-                          copy('URL', host.endpoint.toString()),
-                          copy('token', host.token!),
-                        ],
+                      OutlinedButton.icon(
+                        icon: Icon(copied ? Icons.check : Icons.copy, size: 18),
+                        onPressed: () async {
+                          final endpoint = host.endpoint;
+                          if (endpoint == null) return;
+                          await Clipboard.setData(
+                            ClipboardData(text: endpoint.toString()),
+                          );
+                          if (context.mounted) update(() => copied = true);
+                        },
+                        label: Text(copied ? 'Copied URL' : 'Copy URL'),
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'Keep the bearer token private. OpenPelo remembers this token and access mode across restarts. Choose Stop server to revoke the token and turn off automatic startup.',
+                        'Any app on this computer can connect. OpenPelo remembers the access mode across restarts. Choose Stop server to disconnect clients and turn off automatic startup.',
                       ),
                       if (host.operation != null)
                         Padding(

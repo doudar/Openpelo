@@ -11,7 +11,6 @@ typedef McpServerFactory = McpServer Function(bool Function() active);
 /// All transports share one operation lock, including stateless requests.
 class LocalMcpServer extends ChangeNotifier {
   StreamableMcpServer? _server;
-  String? _token;
   bool _disposed = false;
   bool _enabled = false;
   String? _error;
@@ -22,11 +21,10 @@ class LocalMcpServer extends ChangeNotifier {
 
   bool get enabled => _enabled;
   String? get error => _error;
-  bool get running => _token != null;
+  bool get running => _server != null;
   bool get transitioning => _transition;
   bool get control => running && _control;
   String? get operation => _operation;
-  String? get token => _token;
   Uri? get endpoint =>
       running ? Uri.http('127.0.0.1:${_server!.boundPort}', '/mcp') : null;
 
@@ -43,30 +41,31 @@ class LocalMcpServer extends ChangeNotifier {
     required bool allowControl,
     required McpServerFactory createServer,
     int port = 4768,
-  }) => _open(createServer, port, allowControl: allowControl);
+  }) => _open(
+    createServer,
+    port,
+    access: allowControl ? McpAccess.control : McpAccess.readOnly,
+  );
 
   Future<void> _open(
     McpServerFactory createServer,
     int port, {
-    bool? allowControl,
+    McpAccess? access,
   }) async {
     if (_disposed || running || _transition) return;
     _transition = true;
     _error = null;
     _changed();
     try {
-      final restoring = allowControl == null;
-      if (restoring) {
-        _enabled = await McpServerSettings.isEnabled();
-        if (!_enabled || _disposed) return;
-      }
-      final settings = restoring
-          ? await McpServerSettings.load()
-          : McpServerSettings.create(allowControl);
-      if (_disposed) return;
-      final token = settings.token;
-      bool active() => !_disposed && _token == token;
-      final server = StreamableMcpServer(
+      final mode = access ?? await McpAccess.load();
+      if (mode == null || _disposed) return;
+      if (access == null) _enabled = true;
+
+      // A callback waiting on desktop approval must stay invalid after a
+      // stop and restart, even if the new listener uses the same port.
+      late final StreamableMcpServer server;
+      bool active() => !_disposed && identical(_server, server);
+      server = StreamableMcpServer(
         host: '127.0.0.1',
         port: port,
         allowedHosts: const {'127.0.0.1'},
@@ -74,23 +73,21 @@ class LocalMcpServer extends ChangeNotifier {
         enableJsonResponse: true,
         authenticator: (request) =>
             active() &&
+            request.connectionInfo?.remoteAddress.isLoopback == true &&
             request.headers['origin'] == null &&
             request.headers.value(HttpHeaders.hostHeader) ==
-                endpoint?.authority &&
-            request.headers.value(HttpHeaders.authorizationHeader) ==
-                'Bearer $token',
+                endpoint?.authority,
         serverFactory: (_) => createServer(active),
       );
       await server.start();
       try {
         // Accept requests only after a successful bind and durable save.
         if (_disposed) return;
-        if (!restoring) await settings.save();
+        if (access != null) await mode.save();
         if (_disposed) return;
         _server = server;
         _enabled = true;
-        _control = settings.allowControl;
-        _token = token;
+        _control = mode == McpAccess.control;
       } finally {
         if (_server != server) await server.stop();
       }
@@ -99,7 +96,7 @@ class LocalMcpServer extends ChangeNotifier {
           'Could not listen on 127.0.0.1:$port. Check whether another instance is running.';
     } catch (_) {
       _error =
-          'Could not access the saved MCP settings. Unlock your desktop keyring and try again.';
+          'Could not access the saved MCP settings. Check your desktop preferences and try again.';
     } finally {
       _transition = false;
       _changed();
@@ -118,7 +115,7 @@ class LocalMcpServer extends ChangeNotifier {
     _changed();
   }
 
-  /// An explicit stop revokes access. Closing OpenPelo only drops the listener.
+  /// An explicit stop disables startup. Closing OpenPelo only drops the listener.
   Future<void> stop() async {
     if (_disposed || _transition || !_enabled) return;
     _transition = true;
@@ -126,11 +123,11 @@ class LocalMcpServer extends ChangeNotifier {
     final closing = _close();
     _changed();
     try {
-      await McpServerSettings.clear();
+      await McpAccess.clear();
       _enabled = false;
     } catch (_) {
       _error =
-          'Server stopped. Could not clear the saved settings. Unlock your desktop keyring and try Stop server again.';
+          'Server stopped. Could not turn off automatic startup. Try Stop server again.';
     } finally {
       await closing;
       _transition = false;
@@ -141,7 +138,6 @@ class LocalMcpServer extends ChangeNotifier {
   Future<void> _close() async {
     final server = _server;
     _server = null;
-    _token = null;
     await server?.stop();
   }
 

@@ -8,48 +8,47 @@ device selection, catalog, ADB authorization and download preferences.
 
 ## Connect
 
-1. Open **Tools → MCP server** on Windows, macOS or Linux. Start with
-   **Allow control** off, then click **Start server**.
-2. Choose **Streamable HTTP** in your client. Enter
-   `http://127.0.0.1:4768/mcp` and use **Copy token** to provide the bearer
-   credential. If your client asks for headers, set `Authorization` to
-   `Bearer <token>`. Use the token alone in a dedicated bearer field.
+1. Open **Tools → MCP server** on Windows, macOS or Linux. Leave
+   **Allow control** off for read-only access, then click **Start server**.
+2. In your AI Agent, choose **Streamable HTTP**, use **Copy URL** to enter
+   `http://127.0.0.1:4768/mcp` and leave authentication off.
 3. Ask the client to list OpenPelo devices. Select a connected device in
    OpenPelo. Every tablet tool requires its exact `serial` from
    `list_devices`. A changed or offline selection causes the call to fail.
-4. To allow changes, stop the server, enable **Allow control**, start again
-   and replace the token in the client. Look for approval dialogs in OpenPelo.
+4. To allow changes, stop the server, enable **Allow control** and start
+   the server again. Watch for approval dialogs in OpenPelo.
 5. **Close** dismisses settings. The hub icon in the title bar reopens them.
    Quitting OpenPelo closes the listener. The next time you open the app,
-   the server starts automatically with the same token and access mode,
-   including **Allow control** if you enabled it. Your AI Agent can reconnect
-   with its existing credentials.
-6. **Stop server** turns off automatic startup and revokes the token.
-   Starting again generates a new token. Operations already sent to Android
-   may finish. Stop recordings before disconnecting.
+   the server starts automatically with the same access mode.
+6. **Stop server** disconnects clients and turns off automatic startup.
+   Operations already sent to Android may finish. Stop recordings before
+   disconnecting.
 
-For clients that accept an MCP servers JSON map with HTTP headers, replace
-the placeholder privately. Prefer the client's secret store when available.
+**Upgrading from the token-based version?** Start the server once to opt in
+to local access. Remove the old bearer token or Authorization header from
+your client. OpenPelo no longer reads the stored credential.
+
+Clients that accept an MCP servers JSON map can use this configuration.
 
 ```json
 {
   "mcpServers": {
     "openpelo": {
       "type": "http",
-      "url": "http://127.0.0.1:4768/mcp",
-      "headers": { "Authorization": "Bearer <token>" }
+      "url": "http://127.0.0.1:4768/mcp"
     }
   }
 }
 ```
 
-The server is off by default. It binds to IPv4 loopback, checks the Host
-header and rejects browser origins. OpenPelo saves the bearer token and
-access mode together using [Flutter Secure Storage](https://pub.dev/packages/flutter_secure_storage/versions/10.3.4).
-Only the automatic startup flag goes into ordinary preferences.
-Keep the token out of chat, logs and Git. Avoid port forwarding.
-A client can send tool results to its model provider. Only connect clients
-you trust with the tablet and its data.
+## Who can connect
+
+The server is off by default. It listens on IPv4 loopback, verifies the
+peer address and Host header and rejects requests with an Origin header.
+**Any local process that can reach the port can use the enabled tools**,
+including apps run by other users on a shared computer. Keep MCP off on
+shared or untrusted machines. Avoid proxies, tunnels and port forwarding.
+A client can send tool results to its model provider.
 
 ## First requests
 
@@ -105,14 +104,11 @@ rejected. The server will not rename, download or delete the storage root.
 
 ## Troubleshooting
 
-- **Forbidden** — Use the exact URL and the current token. Native clients
-  must omit the browser Origin header. If you used **Stop server** and then
-  **Start server**, copy the new token to the client.
-- **Cannot start** — Check for another instance using port 4768 and unlock
-  your desktop keyring. On Linux, check that a Secret Service provider such
-  as GNOME Keyring is running. Open **Tools → MCP server** and choose
-  **Retry** to reuse the saved credential. If the credential is lost, use
-  **Stop server** followed by **Start server** to reset it.
+- **Forbidden** — Use a native client on the same computer with the exact
+  URL above. Check that the client sends no Origin header and connects directly.
+- **Cannot start** — Check for another instance using port 4768. After
+  resolving the conflict, open **Tools → MCP server** and choose **Retry**
+  or **Start server**.
 - **Busy or timed out** — One tool runs at a time. Check the app for a dialog
   or an installation in progress before retrying. For large downloads, allow
   a longer tool timeout in your client. Verify the result before repeating a change.
