@@ -1,15 +1,14 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-class AndroidManifestInfo {
-  final int minSdk;
-  final String? packageId;
-  final String? versionName;
-  const AndroidManifestInfo(this.minSdk, this.packageId, this.versionName);
-}
+import '../models/apk_metadata.dart';
 
 /// Parses the binary Android XML used in APKs. A missing uses-sdk means API 1.
-AndroidManifestInfo readAndroidManifest(Uint8List bytes) {
+ApkMetadata readAndroidManifest(
+  Uint8List bytes, {
+  required List<String> nativeAbis,
+  required bool allowSplits,
+}) {
   final data = ByteData.sublistView(bytes);
   if (bytes.length < 8 ||
       _u16(data, 0) != 0x0003 ||
@@ -22,6 +21,10 @@ AndroidManifestInfo readAndroidManifest(Uint8List bytes) {
   int? minSdk;
   String? packageId;
   String? versionName;
+  int? versionCode;
+  String? splitName;
+  var splitTypes = <String>[];
+  var requiredSplitTypes = <String>[];
   var sawManifest = false;
   while (cursor < bytes.length) {
     if (cursor + 8 > bytes.length) {
@@ -55,18 +58,29 @@ AndroidManifestInfo readAndroidManifest(Uint8List bytes) {
       for (var i = 0; i < attrCount; i++) {
         final offset = attrOffset + i * attrSize;
         final name = _string(strings, _u32(data, offset + 4));
-        if ((element == 'manifest' &&
-                (name == 'split' || name == 'requiredSplitTypes') &&
-                (_attributeString(data, strings, offset)?.isNotEmpty ??
-                    false)) ||
-            (name == 'isSplitRequired' &&
-                _attributeTrue(data, strings, offset))) {
+        if (!allowSplits &&
+            name == 'isSplitRequired' &&
+            _attributeTrue(data, strings, offset)) {
           throw const FormatException('APK requires split packages');
         }
-        if (element == 'manifest' && name == 'package') {
-          packageId = _attributeString(data, strings, offset);
-        } else if (element == 'manifest' && name == 'versionName') {
-          versionName = _attributeString(data, strings, offset);
+        if (element == 'manifest') {
+          final value = _attributeString(data, strings, offset);
+          List<String> types() =>
+              (value ?? '').split(',').where((t) => t.isNotEmpty).toList();
+          switch (name) {
+            case 'package':
+              packageId = value;
+            case 'versionName':
+              versionName = value;
+            case 'versionCode':
+              versionCode = _attributeInt(data, strings, offset);
+            case 'split':
+              splitName = value;
+            case 'splitTypes':
+              splitTypes = types();
+            case 'requiredSplitTypes':
+              requiredSplitTypes = types();
+          }
         } else if (element == 'uses-sdk' && name == 'minSdkVersion') {
           minSdk = _attributeInt(data, strings, offset);
           if (minSdk == null) {
@@ -80,7 +94,20 @@ AndroidManifestInfo readAndroidManifest(Uint8List bytes) {
   if (cursor != bytes.length || !sawManifest) {
     throw const FormatException('Invalid Android XML length');
   }
-  return AndroidManifestInfo(minSdk ?? 1, packageId, versionName);
+  if (!allowSplits &&
+      ((splitName?.isNotEmpty ?? false) || requiredSplitTypes.isNotEmpty)) {
+    throw const FormatException('APK requires split packages');
+  }
+  return ApkMetadata(
+    minSdk: minSdk ?? 1,
+    nativeAbis: nativeAbis,
+    packageId: packageId,
+    versionName: versionName,
+    versionCode: versionCode,
+    splitName: splitName,
+    splitTypes: splitTypes,
+    requiredSplitTypes: requiredSplitTypes,
+  );
 }
 
 List<String> _readStrings(Uint8List bytes, int start, int header, int size) {

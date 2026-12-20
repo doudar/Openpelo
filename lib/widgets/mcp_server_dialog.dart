@@ -131,9 +131,13 @@ void showMcpSettings(BuildContext home, AppProvider app) {
                       ],
                     ),
                     const SizedBox(height: 12),
+                    const Text(
+                      'The MCP server lets AI agents like Claude and ChatGPT use OpenPelo to check your Peloton’s status. With control enabled, they can also tap the screen and manage apps.',
+                    ),
+                    const SizedBox(height: 12),
                     if (!host.enabled) ...[
                       const Text(
-                        'Let an AI Agent use OpenPelo. Any app on this computer can connect without a token and read device serials, installed apps, shared file names and diagnostics.',
+                        'Any app on this computer can connect without a token and read device serials, installed apps, shared file names and diagnostics.',
                       ),
                       const SizedBox(height: 12),
                       SwitchListTile.adaptive(

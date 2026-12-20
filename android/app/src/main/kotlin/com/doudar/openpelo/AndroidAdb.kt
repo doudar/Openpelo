@@ -209,6 +209,13 @@ internal class AndroidAdb(private val activity: Activity) : MethodChannel.Method
                     apk.source().use { client.install(it, apk.length(), *flags) }
                     response("Success")
                 }
+                "install-multiple" -> {
+                    require(args.size >= 6 && args[3] == "-r")
+                    val apks = args.drop(4).map { File(it) }
+                    require(apks.all { it.isFile && it.length() > 0 }) { "Missing or empty APK" }
+                    client.installMultiple(apks, "-r")
+                    response("Success")
+                }
                 "uninstall" -> {
                     val result = client.shell("pm uninstall " + shellQuote(args[3]))
                     response(result.output, result.errorOutput, result.exitCode)

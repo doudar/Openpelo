@@ -86,6 +86,12 @@ Applications are defined in `apps_config.json`:
 - Minimum Android API, native ABIs, package ID, and version are read from the
   resolved APK. Static `abi` fields are not used. A successful probe establishes
   metadata compatibility, not working playback or hardware compatibility.
+- For [split packages](docs/streaming-sources.md), keep the base APK in
+  `url` and key each entry in `splits` by its manifest name, such as
+  `config.arm64_v8a`. Give every file its own HTTPS `url` and `sha256`.
+  Verify the signing certificates and package version of the entire set before
+  updating. OpenPelo chooses one compatible native split and includes all shared
+  resources. Only catalog entries support split installs.
 
 Audit sources without connecting a device or installing APKs:
 

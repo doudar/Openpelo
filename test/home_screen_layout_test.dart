@@ -49,7 +49,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('MCP server'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('AI Agent'), findsOneWidget);
+    expect(find.textContaining('Claude and ChatGPT'), findsOneWidget);
+    expect(find.textContaining('your Peloton'), findsOneWidget);
     expect(find.textContaining('Any app on this computer'), findsOneWidget);
     expect(
       tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,

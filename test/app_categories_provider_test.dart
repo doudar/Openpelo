@@ -32,6 +32,7 @@ void main() {
       expect(provider.recommendedApps.map((app) => app.name), [
         'SmartSpin2k',
         'Grupetto',
+        'AfferFree',
         'MaterialFiles',
         'Lawnchair Launcher',
         'Aurora Store',

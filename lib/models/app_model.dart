@@ -6,6 +6,8 @@ class CatalogDownload {
   final String? sha256;
 
   const CatalogDownload(this.url, {this.sha256});
+
+  Map<String, dynamic> toJson() => {'url': url, 'sha256': sha256};
 }
 
 class AppModel {
@@ -16,6 +18,9 @@ class AppModel {
   final String? assetPattern;
   final String? packageId;
   final String? sha256;
+
+  /// Configuration APKs keyed by the split name in their Android manifest.
+  final Map<String, CatalogDownload> splits;
   final String category;
   final String? variantGroup;
   final String? recommendationId;
@@ -32,6 +37,7 @@ class AppModel {
     this.assetPattern,
     this.packageId,
     this.sha256,
+    this.splits = const {},
     this.category = 'Other',
     this.variantGroup,
     this.recommendationId,
@@ -39,6 +45,50 @@ class AppModel {
     this.metadata,
     this.resolvedDownloadUrl,
   });
+
+  /// Only pre-verified, pinned configuration sets can use multi-APK installs.
+  void validateSplitSources() {
+    if (splits.isEmpty) return;
+    if (packageId == null ||
+        packageId!.isEmpty ||
+        splits.keys.any(
+          (name) => !RegExp(r'^config\.[a-zA-Z0-9_]+$').hasMatch(name),
+        )) {
+      throw const FormatException(
+        'Invalid package or configuration split name',
+      );
+    }
+    for (final part in [
+      CatalogDownload(url, sha256: sha256),
+      ...splits.values,
+    ]) {
+      final uri = Uri.parse(part.url);
+      if (uri.scheme != 'https' ||
+          uri.host.isEmpty ||
+          !RegExp(r'^[0-9a-f]{64}$').hasMatch(part.sha256 ?? '')) {
+        throw const FormatException(
+          'Every APK in a split install needs HTTPS and a SHA-256 pin',
+        );
+      }
+    }
+  }
+
+  /// Android reports supported ABIs in preference order. Install just the
+  /// first matching native split, along with all the shared resources.
+  Map<String, CatalogDownload> splitsForDevice(List<String> supportedAbis) {
+    if (splits.isEmpty) return const {};
+    validateSplitSources();
+    final abis = metadata?.nativeAbis;
+    if (abis == null) throw StateError('Split APKs have not been probed');
+    final selected = Map.of(splits);
+    if (abis.isNotEmpty) {
+      final preferred = supportedAbis.firstWhere(abis.contains);
+      for (final abi in abis) {
+        if (abi != preferred) selected.remove(ApkMetadata.abiSplitName(abi));
+      }
+    }
+    return selected;
+  }
 
   String? packageMismatch(ApkMetadata metadata) {
     if (packageId == null || packageId == metadata.packageId) return null;
@@ -58,6 +108,7 @@ class AppModel {
     assetPattern: assetPattern,
     packageId: packageId ?? metadata.packageId,
     sha256: sha256 ?? releaseSha256,
+    splits: splits,
     category: category,
     variantGroup: variantGroup,
     recommendationId: recommendationId,
@@ -75,6 +126,14 @@ class AppModel {
       assetPattern: json['asset_pattern'],
       packageId: json['package_id'] ?? json['package'],
       sha256: json['sha256'],
+      splits: Map.unmodifiable(
+        (json['splits'] as Map<String, dynamic>? ?? {}).map(
+          (name, part) => MapEntry(
+            name,
+            CatalogDownload(part['url'], sha256: part['sha256']),
+          ),
+        ),
+      ),
       category: json['category'] as String? ?? 'Other',
       variantGroup: json['variant_group'] as String?,
       recommendationId: json['recommendation_id'] as String?,

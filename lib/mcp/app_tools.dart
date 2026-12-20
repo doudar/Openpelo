@@ -25,6 +25,10 @@ extension _AppTools on OpenPeloTools {
                 'package': item.packageId,
                 'metadata': item.metadata?.toJson(),
                 'sha256': item.sha256,
+                if (item.splits.isNotEmpty)
+                  'splits': item.splits.map(
+                    (name, part) => MapEntry(name, part.toJson()),
+                  ),
               },
           ],
         };

@@ -4,12 +4,18 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
-/// Uses Windows' certificate store via curl only when Dart TLS fails. Unlike
-/// the ordinary download fallback, this cancels unbounded response bodies.
+/// This mirror intermittently times out during the Dart TLS handshake on
+/// Windows. Use the same system HTTPS client for probing and downloading.
+bool preferWindowsCurl(Uri uri) =>
+    Platform.isWindows && uri.host == 'pool.apk.aptoide.com';
+
+/// Unlike full downloads, probes must cancel unbounded response bodies.
 Future<http.StreamedResponse> sendApkProbeRequest(
   http.Client client,
-  http.Request request,
-) async {
+  http.Request request, {
+  bool useSystemClient = false,
+}) async {
+  if (useSystemClient) return _sendWithWindowsCurl(request);
   try {
     return await client.send(request);
   } catch (error) {

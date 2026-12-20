@@ -39,6 +39,7 @@ class AdbService {
 
   static const _android = MethodChannel('com.doudar.openpelo/adb');
   bool get _usesDartClient => isMobile && !Platform.isAndroid;
+  bool get supportsSplitInstalls => !_usesDartClient;
 
   Future<void> connectUsb() => _android.invokeMethod<void>('connectUsb');
 
@@ -536,6 +537,33 @@ class AdbService {
     } catch (e) {
       return serial;
     }
+  }
+
+  /// Install a base APK and its splits together, without allowing downgrades.
+  Future<String> installSplitApks(String serial, List<String> apkPaths) async {
+    if (apkPaths.length < 2 ||
+        apkPaths.any(
+          (path) => path.startsWith('-') || !path.endsWith('.apk'),
+        ) ||
+        apkPaths.map(p.basename).toSet().length != apkPaths.length) {
+      throw ArgumentError('Expected a base APK and uniquely named split APKs.');
+    }
+    if (!supportsSplitInstalls) {
+      return 'Split APK installation requires a desktop or Android host.';
+    }
+    final result = await runAdbCommand([
+      '-s',
+      serial,
+      'install-multiple',
+      '-r',
+      ...apkPaths,
+    ], allowFailure: true);
+    if (result.exitCode == 0) return 'Success';
+    final error = [result.stdout, result.stderr]
+        .map((stream) => stream.toString().trim())
+        .where((stream) => stream.isNotEmpty)
+        .join('\n');
+    return error.isEmpty ? 'Split APK installation failed.' : error;
   }
 
   Future<String> installApk(String serial, String apkPath) async {

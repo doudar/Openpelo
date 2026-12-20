@@ -13,7 +13,11 @@ class FakeProbe extends ApkProbeService {
   bool unavailable = false;
   ApkProbeResult? previousResult;
   @override
-  Future<ApkProbeResult> probe(Uri uri, {ApkProbeResult? previous}) async {
+  Future<ApkProbeResult> probe(
+    Uri uri, {
+    ApkProbeResult? previous,
+    bool allowSplits = false,
+  }) async {
     calls++;
     previousResult = previous;
     if (unavailable) throw const ApkProbeException('HTTP 404');
