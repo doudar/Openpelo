@@ -138,6 +138,14 @@
       "asset_name": "de.mm20.launcher2.release_2025042101.apk",
       "description": "Open Source Launcher."
     },
+    "Bike Studio": {
+      "category": "Launchers",
+      "url": "https://api.github.com/repos/jimbasilio/bike-studio/releases/latest",
+      "asset_name": "bike-studio-v0.9.7.apk",
+      "asset_pattern": "bike-studio-*.apk",
+      "package_id": "io.github.jimbasilio.bikestudio",
+      "description": "Purpose-built landscape home screen for Peloton bikes (Android 7–13) with built-in GitHub updates for OpenRide, Grupetto, and Bike Studio, plain-English setup checks, customizable tiles, and one-tap restore to Peloton Home."
+    },
     "Firefox": {
       "category": "Browsers",
       "variant_group": "firefox",
