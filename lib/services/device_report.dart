@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../models/device_model.dart';
 import 'adb_service.dart';
+import 'package_versions.dart';
 
 /// The export and preview use the same immutable snapshot. No raw ADB text
 /// or device handle is retained in the snapshot.
@@ -48,8 +49,7 @@ class DeviceReportService {
   static final _package = RegExp(
     r'^package:([A-Za-z][\w.]*)(?:\s+installer=(\S+))?$',
   );
-  static final _version = RegExp(r'^versionName=([A-Za-z0-9_.+~-]{1,80})$');
-  static final _header = RegExp(r'^Package \[([\w.]+)\]');
+  static final _version = RegExp(r'^[A-Za-z0-9_.+~-]{1,80}$');
 
   Future<DeviceReport> read(DeviceModel device) async {
     final serial = device.serial;
@@ -99,12 +99,9 @@ class DeviceReportService {
     final all = _packages(await read('pm list packages -i --user 0'));
     final disabled = _packages(await read('pm list packages -d --user 0'));
     final thirdParty = _packages(await read('pm list packages -3 -i --user 0'));
-    // Filter on-device so this stays one bounded operation even on a tablet
-    // with hundreds of packages. Never log a package dump.
-    final output = await read(
-      r"dumpsys package packages | grep -E '^[ ]*(Package \[|versionName=|versionCode=)'",
+    final versions = parsePackageVersions(
+      await read(packageVersionsCommand) ?? '',
     );
-    final versions = _versions(output ?? '');
     String state(String package) {
       if (all == null || all.isEmpty) return _unavailable;
       if (!all.containsKey(package)) return 'Missing';
@@ -112,7 +109,14 @@ class DeviceReportService {
       return disabled.containsKey(package) ? 'Disabled' : 'Enabled';
     }
 
-    String version(String package) => safe(versions[package]);
+    String version(String package) {
+      final entry = versions[package];
+      final name = entry?.name;
+      if (name != null && _version.hasMatch(name)) return safe(name);
+      final code = entry?.code;
+      return code == null ? _unknown : safe('code $code');
+    }
+
     String info(String package) {
       final status = state(package);
       if (status == 'Missing' || status == _unavailable) return status;
@@ -178,30 +182,6 @@ class DeviceReportService {
           : null;
     }
     return result;
-  }
-
-  static Map<String, String> _versions(String output) {
-    final versions = <String, String>{};
-    String? package;
-    for (final raw in const LineSplitter().convert(output)) {
-      final line = raw.trim();
-      if (line.startsWith('Package [')) {
-        package = _header.firstMatch(line)?[1];
-        if (versions.containsKey(package)) {
-          package = null; // Hidden system copy.
-        }
-      } else if (package != null) {
-        final name = _version.firstMatch(line)?[1];
-        final code = RegExp(r'^versionCode=(\d+)').firstMatch(line)?[1];
-        if (name != null && name != 'null') {
-          versions[package] = name;
-          package = null;
-        } else if (code != null) {
-          versions[package] = 'code $code';
-        }
-      }
-    }
-    return versions;
   }
 
   static String _overlay(String? dump) {

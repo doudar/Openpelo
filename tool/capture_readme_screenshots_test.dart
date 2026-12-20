@@ -13,6 +13,7 @@ import 'package:openpelo/models/device_file_model.dart';
 import 'package:openpelo/models/device_model.dart';
 import 'package:openpelo/models/device_resources.dart';
 import 'package:openpelo/models/apk_metadata.dart';
+import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/models/installed_app_model.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/services/config_service.dart';
@@ -84,6 +85,20 @@ class _ScreenshotProvider extends AppProvider {
   String get saveLocation => r'C:\OpenPelo\Downloads';
 
   @override
+  bool get hasInstalledAppInfo => true;
+
+  @override
+  InstalledAppModel? installedAppFor(AppModel app) => app.name == 'Grupetto'
+      ? const InstalledAppModel(
+          packageName: 'com.spop.poverlay',
+          label: 'Grupetto',
+          isSystemApp: false,
+          versionName: '0.0.71',
+          versionCode: 71,
+        )
+      : null;
+
+  @override
   Future<List<InstalledAppModel>> listInstalledApps({
     bool includeSystemApps = false,
   }) async => const [
@@ -148,6 +163,7 @@ void main() {
           ))
           .load();
     }
+    final consoleFont = File(r'C:\Windows\Fonts\consola.ttf');
     for (final family in [
       'Ahem',
       'Roboto',
@@ -155,7 +171,10 @@ void main() {
       'Consolas',
       'monospace',
     ]) {
-      final loader = FontLoader(family)..addFont(Future.value(font));
+      final data = family == 'Consolas' && consoleFont.existsSync()
+          ? ByteData.sublistView(consoleFont.readAsBytesSync())
+          : font;
+      final loader = FontLoader(family)..addFont(Future.value(data));
       if (emojiFile.existsSync()) {
         loader.addFont(
           Future.value(ByteData.sublistView(emojiFile.readAsBytesSync())),
@@ -180,15 +199,19 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final provider = _ScreenshotProvider();
     final sources = await ConfigService().loadApps();
-    // Metadata confirmed from the official APKs, kept deterministic for rendering.
+    // Sample versions keep the install and update actions deterministic.
     provider.availableApps = {
       for (final name in ['Grupetto', 'Lawnchair Launcher Gen 1'])
         name: sources[name]!.withProbe(
-          ApkMetadata(minSdk: 21, nativeAbis: []),
+          ApkMetadata(
+            minSdk: 21,
+            nativeAbis: [],
+            versionName: name == 'Grupetto' ? '0.0.72' : '1.2.0.1884',
+            versionCode: name == 'Grupetto' ? 72 : 1884,
+          ),
           sources[name]!.url,
         ),
     };
-    provider.availableApps['Grupetto']!.isSelected = true;
     provider.catalogStatus =
         '2 compatible applications shown for this sample device';
     final boundaryKey = GlobalKey();

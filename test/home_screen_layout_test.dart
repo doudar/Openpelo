@@ -242,6 +242,9 @@ void main() {
       expect(find.text('2.20 GHz'), findsOneWidget);
       expect(find.textContaining('4.0 GiB total'), findsWidgets);
       expect(find.textContaining('16.0 GiB available'), findsOneWidget);
+      expect(find.text('Remote Control'), findsOneWidget);
+      expect(find.textContaining('Install selected'), findsNothing);
+      expect(find.text('Install local APK'), findsOneWidget);
       if (size.width >= 900 && textScale == 1) {
         final logBounds = tester.getRect(find.byType(LogPanel));
         expect(logBounds.bottom, lessThanOrEqualTo(size.height));

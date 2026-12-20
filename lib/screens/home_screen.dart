@@ -584,7 +584,7 @@ class _DeviceRail extends StatelessWidget {
                       )
                     : null,
                 icon: const Icon(Icons.desktop_windows_outlined, size: 18),
-                label: const Text('View'),
+                label: const Text('Remote Control'),
               ),
               OutlinedButton.icon(
                 onPressed: canUseDevice ? provider.toggleRecording : null,
@@ -625,11 +625,7 @@ class _CatalogAndLog extends StatelessWidget {
     final canInstall = provider.catalogDevice != null && !provider.isBusy;
     final appList = RecessedPane(
       child: AppListWidget(
-        onInstallRecommended: canInstall
-            ? () => provider.installRecommendedApps(
-                (appName) => _showReinstallDialog(context, appName),
-              )
-            : null,
+        onConfirmReinstall: (appName) => _showReinstallDialog(context, appName),
       ),
     );
 
@@ -659,9 +655,7 @@ class _CatalogAndLog extends StatelessWidget {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.refresh),
-                  onPressed:
-                      provider.catalogDevice == null ||
-                          provider.isCheckingCatalog
+                  onPressed: !canInstall || provider.isCheckingCatalog
                       ? null
                       : provider.refreshCatalog,
                   tooltip: 'Refresh compatibility catalog',
@@ -683,37 +677,17 @@ class _CatalogAndLog extends StatelessWidget {
             else
               SizedBox(height: listHeight, child: appList),
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: canInstall && provider.selectedAppCount > 0
-                      ? () => provider.installSelectedApps(
-                          (appName) => _showReinstallDialog(context, appName),
-                        )
-                      : null,
-                  icon: const Icon(Icons.download_outlined, size: 18),
-                  label: Text(
-                    provider.usingLocalDevice
-                        ? 'Install or update selected (${provider.selectedAppCount})'
-                        : 'Install selected (${provider.selectedAppCount})',
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.success,
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: canInstall
-                      ? () => provider.installLocalApk(
-                          (appName) => _showReinstallDialog(context, appName),
-                        )
-                      : null,
-                  icon: const Icon(Icons.folder_open_outlined, size: 18),
-                  label: const Text('Install local APK'),
-                ),
-              ],
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: canInstall
+                    ? () => provider.installLocalApk(
+                        (appName) => _showReinstallDialog(context, appName),
+                      )
+                    : null,
+                icon: const Icon(Icons.folder_open_outlined, size: 18),
+                label: const Text('Install local APK'),
+              ),
             ),
             const Divider(height: 28),
             Row(
@@ -880,6 +854,7 @@ class _SectionHeader extends StatelessWidget {
 }
 
 Future<bool> _showReinstallDialog(BuildContext context, String appName) async {
+  if (!context.mounted) return false;
   final colorScheme = Theme.of(context).colorScheme;
   return await showDialog<bool>(
         context: context,

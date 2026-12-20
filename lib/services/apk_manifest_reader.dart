@@ -22,6 +22,7 @@ ApkMetadata readAndroidManifest(
   String? packageId;
   String? versionName;
   int? versionCode;
+  var versionCodeMajor = 0;
   String? splitName;
   var splitTypes = <String>[];
   var requiredSplitTypes = <String>[];
@@ -74,6 +75,8 @@ ApkMetadata readAndroidManifest(
               versionName = value;
             case 'versionCode':
               versionCode = _attributeInt(data, strings, offset);
+            case 'versionCodeMajor':
+              versionCodeMajor = _attributeInt(data, strings, offset) ?? 0;
             case 'split':
               splitName = value;
             case 'splitTypes':
@@ -103,7 +106,10 @@ ApkMetadata readAndroidManifest(
     nativeAbis: nativeAbis,
     packageId: packageId,
     versionName: versionName,
-    versionCode: versionCode,
+    // Match Android's longVersionCode used by the installed package list.
+    versionCode: versionCode == null
+        ? null
+        : (versionCodeMajor << 32) | versionCode,
     splitName: splitName,
     splitTypes: splitTypes,
     requiredSplitTypes: requiredSplitTypes,

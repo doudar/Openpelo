@@ -30,7 +30,7 @@ class CatalogSnapshot {
 /// Revalidates once per day, with a one-hour retry for unavailable sources.
 /// Only ZIP metadata and the manifest are transferred by the probe service.
 class CatalogService {
-  static const _cacheKey = 'apk_catalog_probe_v2';
+  static const _cacheKey = 'apk_catalog_probe_v3';
   static const refreshInterval = Duration(hours: 24);
   static const retryInterval = Duration(hours: 1);
   final ApkProbeService probeService;

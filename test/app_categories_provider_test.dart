@@ -9,12 +9,13 @@ import 'package:openpelo/services/config_service.dart';
 class BatchProvider extends AppProvider {
   List<AppModel> installedBatch = [];
   @override
-  Future<int> installCatalogApps(
-    List<AppModel> apps,
-    Future<bool> Function(String) onConfirmReinstall,
-  ) async {
-    installedBatch = apps;
-    return apps.length;
+  Future<void> queueCatalogAction(
+    AppModel app, {
+    required bool uninstall,
+    required Future<bool> Function(String) onConfirmReinstall,
+  }) async {
+    expect(uninstall, isFalse);
+    installedBatch.add(app);
   }
 }
 
@@ -39,15 +40,12 @@ void main() {
         'Moonlight Streaming',
         'Google Text-to-Speech',
       ]);
-      provider.setAppSelected('FDroid', true);
-      provider.setAppSelected('Grupetto', true);
       provider.setAppCategory('App stores');
       expect(provider.visibleApps.map((app) => app.name), contains('OpenPelo'));
       expect(
         provider.visibleApps.every((app) => app.category == 'App stores'),
         isTrue,
       );
-      expect(provider.selectedAppCount, 2);
       await provider.installRecommendedApps((_) async => false);
       expect(
         provider.installedBatch.map((app) => app.name),
@@ -57,13 +55,6 @@ void main() {
         provider.installedBatch.any((app) => app.name == 'FDroid'),
         isFalse,
       );
-      expect(provider.selectedAppCount, 2);
-      await provider.installSelectedApps((_) async => false);
-      expect(
-        provider.installedBatch.map((app) => app.name),
-        containsAll(['FDroid', 'Grupetto']),
-      );
-      expect(provider.installedBatch, hasLength(2));
     },
   );
 

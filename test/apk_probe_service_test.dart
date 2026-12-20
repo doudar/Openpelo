@@ -8,9 +8,19 @@ import 'package:openpelo/models/apk_metadata.dart';
 import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/services/apk_probe_service.dart';
 import 'package:openpelo/services/apk_archive_reader.dart';
+import 'package:openpelo/services/apk_manifest_reader.dart';
 
 void main() {
   final apk = _apk(_manifest(24), nativeAbi: 'arm64-v8a');
+
+  test('APK version codes include the Android major version word', () {
+    final metadata = readAndroidManifest(
+      _manifest(28, versionCode: 4, versionCodeMajor: 1),
+      nativeAbis: [],
+      allowSplits: false,
+    );
+    expect(metadata.versionCode, 4294967300);
+  });
 
   test('reads API and actual native libraries using bounded ranges', () async {
     final ranges = <String>[];
@@ -308,6 +318,7 @@ Uint8List _manifest(
   String type = '',
   String requiredTypes = '',
   int versionCode = 1,
+  int? versionCodeMajor,
   String package = 'org.example.app',
 }) {
   final strings = [
@@ -325,6 +336,7 @@ Uint8List _manifest(
     type,
     'requiredSplitTypes',
     requiredTypes,
+    'versionCodeMajor',
   ];
   final stringData = BytesBuilder();
   final offsets = <int>[];
@@ -360,6 +372,7 @@ Uint8List _manifest(
     _attribute(2, raw: 6),
     if (split != null) _attribute(7, raw: 8),
     _attribute(9, integer: versionCode),
+    if (versionCodeMajor != null) _attribute(14, integer: versionCodeMajor),
     if (type.isNotEmpty) _attribute(10, raw: 11),
     if (requiredTypes.isNotEmpty) _attribute(12, raw: 13),
   ]);
