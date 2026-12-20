@@ -38,10 +38,9 @@ Download the version for your device from the
 - Android: `OpenPelo-Android.apk`
 
 OpenPelo sets up its connection tools automatically the first time you open it.
-Linux releases use the distribution's `libmpv`, `libepoxy` and `libsecret`
-libraries. On Ubuntu 24.04, install `libmpv2`, `libepoxy0` and `libsecret-1-0`
-before launching OpenPelo. Package names vary by distribution. MCP also
-needs an unlocked desktop keyring that supports the Secret Service API.
+Linux releases use the distribution's `libmpv` and `libepoxy` libraries.
+On Ubuntu 24.04, install `libmpv2` and `libepoxy0` before launching OpenPelo.
+Package names vary by distribution.
 
 ## Connect a device
 
@@ -351,15 +350,17 @@ the separate ADB activity log can reveal those details.
 
 ### Connect an MCP client
 
-On desktop, choose **Tools → MCP server → Start server**. The server starts
-in read-only mode unless you turn on **Allow control**. Copy the local URL
-and bearer token into a trusted Streamable HTTP client. Try asking it to
-report available storage and check the Grupetto overlay on the selected tablet.
+On desktop, choose **Tools → MCP server → Start server**. In your AI Agent,
+select **Streamable HTTP**, enter `http://127.0.0.1:4768/mcp` and leave
+authentication off. Try asking for free storage and the Grupetto overlay
+status on the selected tablet.
 
-OpenPelo restarts the server with the same bearer token and access mode
-each time you reopen the app. Choose **Stop server** to turn off automatic
-startup and revoke the token. See the [MCP setup and tool reference](docs/mcp.md)
-for client configuration, permissions, examples and troubleshooting.
+**Any app on this computer can connect while the server is running.**
+Access defaults to read-only. Turn on **Allow control** only if you trust
+local apps to operate the tablet. OpenPelo remembers your access mode and
+starts the server when you reopen the app. Choose **Stop server** to turn
+off automatic startup. See [MCP setup and tool reference](docs/mcp.md)
+for upgrade instructions, permissions and examples.
 
 ## Troubleshooting
 
