@@ -6,6 +6,7 @@ import 'package:mcp_dart/mcp_dart.dart';
 import '../models/device_model.dart';
 import '../models/device_file_model.dart';
 import '../providers/app_provider.dart';
+import '../services/adb_service.dart';
 import '../services/device_file_parser.dart';
 
 part 'app_tools.dart';
@@ -75,6 +76,7 @@ class OpenPeloTools {
     bool targeted = true,
     bool write = false,
     String? confirm,
+    String? Function(_Args)? approvalNote,
     bool destructive = false,
   }) {
     final properties = {if (targeted) 'serial': _serial, ...fields};
@@ -138,7 +140,8 @@ class OpenPeloTools {
                 if (item.key != 'code')
                   '${item.key} = ${jsonEncode(item.value)}',
             ].join('\n');
-            _require(await approve(confirm, details), 'Declined in OpenPelo.');
+            final action = [confirm, ?approvalNote?.call(args)].join('\n\n');
+            _require(await approve(action, details), 'Declined in OpenPelo.');
             check();
           }
           final result = await run(args, check);

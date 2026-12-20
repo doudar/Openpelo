@@ -257,7 +257,7 @@
           "sha256": "143d9ee73b6997f063c7ab3258f5c8ed470acf62ba98ee40bfa8cb9f4f3e13d6"
         }
       },
-      "description": "Stream shows and movies with a Netflix subscription. If Netflix is already installed, try Tools → Enable/Disable Built-in Netflix first.\nPublisher-signed APKs from Aptoide. Playback on Peloton is untested."
+      "description": "After an ADB install, OpenPelo disables the Peloton plugin if present and applies Netflix background settings. Other Peloton overlays may disappear. If Netflix is already installed, try Tools → Enable/Disable Built-in Netflix first.\nPublisher-signed APKs from Aptoide. Playback on Peloton is untested."
     },
     "Paramount+": {
       "category": "Media & streaming",

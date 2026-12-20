@@ -37,6 +37,19 @@ extension _AppTools on OpenPeloTools {
       optional: {'refresh'},
     );
 
+    const netflixNotice =
+        'Installing Netflix disables the Peloton plugin if present and allows '
+        'Netflix to run in the background. Other Peloton overlays may disappear.';
+    String? installNote(_Args args) {
+      final names = args['names'] as List? ?? [args['name']];
+      return names.any(
+            (name) =>
+                app.availableApps[name]?.packageId == AdbService.netflixPackage,
+          )
+          ? netflixNotice
+          : null;
+    }
+
     _tool(
       'install_catalog_app',
       'Install one exact compatible catalog name. Never removes a conflicting app.',
@@ -50,6 +63,8 @@ extension _AppTools on OpenPeloTools {
       },
       fields: {'name': JsonSchema.string(minLength: 1, maxLength: 120)},
       confirm: 'Install or update this catalog app?',
+      approvalNote: installNote,
+      destructive: true,
     );
 
     _tool(
@@ -79,12 +94,15 @@ extension _AppTools on OpenPeloTools {
         ),
       },
       confirm: 'Install or update all listed apps on this tablet?',
+      approvalNote: installNote,
+      destructive: true,
     );
     _tool(
       'install_local_apk',
       'Open a local APK picker in OpenPelo and install the chosen file after compatibility checks.',
       (a, check) async => app.installLocalApk((_) async => false),
-      confirm: 'Choose an APK to install on this tablet?',
+      confirm: 'Choose an APK to install on this tablet?\n\n$netflixNotice',
+      destructive: true,
     );
     final filter = {'includeSystem': _flag};
     _tool(

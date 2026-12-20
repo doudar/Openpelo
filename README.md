@@ -217,9 +217,17 @@ the list.
 **Media & streaming** includes Netflix, Paramount+, NBC, PBS and Hulu. These
 are [specific mobile releases](docs/streaming-sources.md) from Aptoide. OpenPelo
 checks each download against its saved SHA-256 hash and installs any required
-APK files together. If Netflix is already installed, try **Tools → Enable/Disable
-Built-in Netflix** first. Sign-in and playback can depend on your subscription,
+APK files together. Sign-in and playback can depend on your subscription,
 region and device certification. Playback on Peloton is untested.
+
+**Netflix** installs over ADB automatically apply the same fixes as **Tools →
+Enable/Disable Built-in Netflix** when OpenPelo finds the Peloton plugin on the
+tablet. OpenPelo exempts Netflix from battery optimization, allows background
+activity and foreground services, and disables the plugin. Other Peloton
+overlays may disappear. Use **Restore Defaults** in the same tool to undo
+these changes. If Netflix is already installed, you can run the tool directly.
+Android’s **This device** installer lacks ADB permissions, so use the tool
+from a connected computer or Android device in that case.
 
 **Firefox** follows Mozilla's stable Android release for ARM64 and ARM32. The
 catalog shows the first compatible build. Archived Firefox ESR 68.11 is a

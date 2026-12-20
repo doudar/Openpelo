@@ -558,12 +558,25 @@ class AdbService {
       '-r',
       ...apkPaths,
     ], allowFailure: true);
-    if (result.exitCode == 0) return 'Success';
-    final error = [result.stdout, result.stderr]
+    return _installResult(result);
+  }
+
+  // A path or error message containing "Success" is not an install receipt.
+  String _installResult(ProcessResult result) {
+    final output = [result.stdout, result.stderr]
         .map((stream) => stream.toString().trim())
         .where((stream) => stream.isNotEmpty)
         .join('\n');
-    return error.isEmpty ? 'Split APK installation failed.' : error;
+    if (result.exitCode == 0 &&
+        const LineSplitter()
+            .convert(output)
+            .any((line) => line.trim() == 'Success')) {
+      return 'Success';
+    }
+    if (output.isEmpty || output == 'Success') {
+      return 'APK installation failed (exit code ${result.exitCode}).';
+    }
+    return output;
   }
 
   Future<String> installApk(String serial, String apkPath) async {
@@ -606,10 +619,7 @@ class AdbService {
         ...flags,
         apkPath,
       ], allowFailure: true);
-      final output = [result.stdout, result.stderr]
-          .map((stream) => stream.toString().trimRight())
-          .where((stream) => stream.isNotEmpty)
-          .join('\n');
+      final output = _installResult(result);
 
       if (nonStreaming) {
         onLog(
@@ -626,9 +636,7 @@ class AdbService {
         continue;
       }
 
-      if (output.contains('Success')) {
-        return output;
-      }
+      if (output == 'Success') return output;
 
       final unsupportedOption = _unsupportedInstallOption(output);
       if (unsupportedOption == null ||
@@ -1240,6 +1248,7 @@ class AdbService {
     String label,
     List<String> shellArgs, {
     String? expectedPackage,
+    String? skipIfMissing,
   }) async {
     try {
       final result = await runAdbCommand([
@@ -1248,12 +1257,19 @@ class AdbService {
         'shell',
         ...shellArgs,
       ], allowFailure: true);
-      final ok =
-          result.exitCode == 0 &&
-          (expectedPackage == null ||
-              const LineSplitter()
-                  .convert(result.stdout.toString())
-                  .any((line) => line.trim() == 'package:$expectedPackage'));
+      final ok = result.exitCode == 0;
+      if (ok &&
+          expectedPackage != null &&
+          !const LineSplitter()
+              .convert(result.stdout.toString())
+              .any((line) => line.trim() == 'package:$expectedPackage')) {
+        onLog(
+          skipIfMissing ??
+              '$label: Could not confirm $expectedPackage for user 0.',
+          skipIfMissing != null ? 'info' : 'error',
+        );
+        return false;
+      }
       onLog("$label: ${ok ? 'OK' : 'Failed'}", ok ? 'info' : 'error');
       return ok;
     } catch (e) {
@@ -1262,7 +1278,7 @@ class AdbService {
     }
   }
 
-  static const _netflixPackage = 'com.netflix.mediaclient';
+  static const netflixPackage = 'com.netflix.mediaclient';
   static const _pelotonPlugin = 'com.onepeloton.systempluginui';
 
   Future<bool> _checkNetflixPackage(
@@ -1270,48 +1286,62 @@ class AdbService {
     String label,
     String package, {
     bool? enabled,
-  }) => _runShellStep(serial, label, [
-    'pm',
-    'list',
-    'packages',
-    if (enabled != null) enabled ? '-e' : '-d',
-    '--user',
-    '0',
-    package,
-  ], expectedPackage: package);
+  }) => _runShellStep(
+    serial,
+    label,
+    [
+      'pm',
+      'list',
+      'packages',
+      if (enabled != null) enabled ? '-e' : '-d',
+      '--user',
+      '0',
+      package,
+    ],
+    expectedPackage: package,
+    skipIfMissing: package == _pelotonPlugin && enabled == null
+        ? 'Peloton plugin not installed for user 0. Skipping Netflix fixes.'
+        : null,
+  );
 
-  Future<Map<String, bool>> enableBuiltinNetflix(String serial) async {
-    if (_usesDartClient) return {};
+  Future<Map<String, bool>> enableBuiltinNetflix(
+    String serial, {
+    bool Function()? isTargetCurrent,
+  }) async {
+    if (_usesDartClient) {
+      onLog('Netflix fixes require a desktop or Android ADB host.', 'info');
+      return {};
+    }
 
     final results = <String, bool>{};
     for (final (label, package) in [
-      ('Find Netflix package', _netflixPackage),
+      ('Find Netflix package', netflixPackage),
       ('Find Peloton plugin', _pelotonPlugin),
     ]) {
       final present = await _checkNetflixPackage(serial, label, package);
       results[label] = present;
-      if (!present) {
-        onLog(
-          'Could not confirm $package for user 0. No settings changed.',
-          'error',
-        );
-        return results;
-      }
+      if (!present) return results;
     }
+    if (isTargetCurrent != null && !isTargetCurrent()) {
+      onLog('Device changed. Skipping Netflix fixes.', 'info');
+      results['Confirm install target'] = false;
+      return results;
+    }
+    onLog('Applying Netflix fixes and disabling the Peloton plugin...', 'info');
     results['Whitelist Netflix from Doze'] = await _runShellStep(
       serial,
       'Whitelisting Netflix from Doze',
-      ['dumpsys', 'deviceidle', 'whitelist', '+$_netflixPackage'],
+      ['dumpsys', 'deviceidle', 'whitelist', '+$netflixPackage'],
     );
     results['Allow Netflix background runs'] = await _runShellStep(
       serial,
       'Allowing Netflix background runs',
-      ['cmd', 'appops', 'set', _netflixPackage, 'RUN_IN_BACKGROUND', 'allow'],
+      ['cmd', 'appops', 'set', netflixPackage, 'RUN_IN_BACKGROUND', 'allow'],
     );
     results['Allow Netflix foreground service'] = await _runShellStep(
       serial,
       'Allowing Netflix foreground service',
-      ['cmd', 'appops', 'set', _netflixPackage, 'START_FOREGROUND', 'allow'],
+      ['cmd', 'appops', 'set', netflixPackage, 'START_FOREGROUND', 'allow'],
     );
     results['Disable Peloton OEM cleanup plugin'] = await _runShellStep(
       serial,
@@ -1324,7 +1354,14 @@ class AdbService {
       _pelotonPlugin,
       enabled: false,
     );
-
+    if (results.containsValue(false)) {
+      onLog(
+        'Netflix fixes incomplete. Retry in Tools → Enable/Disable Built-in Netflix.',
+        'error',
+      );
+    } else {
+      onLog('Netflix fixes applied. Peloton plugin disabled.', 'info');
+    }
     return results;
   }
 
@@ -1340,17 +1377,17 @@ class AdbService {
     results['Remove Netflix Doze whitelist'] = await _runShellStep(
       serial,
       'Removing Netflix Doze whitelist',
-      ['dumpsys', 'deviceidle', 'whitelist', '-$_netflixPackage'],
+      ['dumpsys', 'deviceidle', 'whitelist', '-$netflixPackage'],
     );
     results['Restore Netflix background appop'] = await _runShellStep(
       serial,
       'Restoring Netflix background appop',
-      ['cmd', 'appops', 'set', _netflixPackage, 'RUN_IN_BACKGROUND', 'default'],
+      ['cmd', 'appops', 'set', netflixPackage, 'RUN_IN_BACKGROUND', 'default'],
     );
     results['Restore Netflix foreground service appop'] = await _runShellStep(
       serial,
       'Restoring Netflix foreground service appop',
-      ['cmd', 'appops', 'set', _netflixPackage, 'START_FOREGROUND', 'default'],
+      ['cmd', 'appops', 'set', netflixPackage, 'START_FOREGROUND', 'default'],
     );
     results['Verify OEM plugin package'] = await _checkNetflixPackage(
       serial,

@@ -121,6 +121,20 @@ void main() {
     const flags = ['-r', '-d', '-g', '-t'];
     final blankFailure = ProcessResult(1, 1, banner, '$failure \r\n');
 
+    test(
+      'requires a successful exit and a complete ADB success line',
+      () async {
+        final adb = InstallAdb([
+          ProcessResult(1, 0, '${banner}Success\r\n', ''),
+          ProcessResult(1, 1, 'Success', ''),
+          ProcessResult(1, 0, '', 'adb: failed to install /Success/app.apk'),
+        ]);
+        expect(await adb.installApk('usb123', apk), 'Success');
+        expect(await adb.installApk('usb123', apk), isNot('Success'));
+        expect(await adb.installApk('usb123', apk), isNot('Success'));
+      },
+    );
+
     test('retries a blank streamed failure and logs the outcome', () async {
       final adb = InstallAdb([
         blankFailure,

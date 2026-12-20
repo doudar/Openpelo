@@ -50,6 +50,7 @@ class AppProvider with ChangeNotifier {
   final ConfigService _configService;
   final CatalogService _catalogService;
   final LocalPackages _localPackages;
+  late final Future<bool> Function(Uri, File) _downloadApk;
   DeviceModel? localDevice;
   bool _usingLocalDevice = false;
   bool get usingLocalDevice => _usingLocalDevice;
@@ -154,10 +155,12 @@ class AppProvider with ChangeNotifier {
     ConfigService? configService,
     CatalogService? catalogService,
     LocalPackages? localPackages,
+    Future<bool> Function(Uri, File)? downloadApk,
   }) : _adbService = adbService ?? AdbService(onLog: (m, t) {}),
        _configService = configService ?? ConfigService(),
        _localPackages = localPackages ?? LocalPackages(),
        _catalogService = catalogService ?? CatalogService() {
+    _downloadApk = downloadApk ?? _downloadToFile;
     _wirelessConnections = WirelessConnectionManager(
       adb: _adbService,
       save: (data) async {
@@ -1142,20 +1145,19 @@ class AppProvider with ChangeNotifier {
             final hash = index == 0
                 ? app.sha256 ?? source.sha256
                 : source.sha256;
-            if (!await _downloadToFile(Uri.parse(source.url), file) ||
+            if (!await _downloadApk(Uri.parse(source.url), file) ||
                 !await _validateDownloadedApk(file, hash)) {
               continue installBatch;
             }
             files.add(file);
           }
-          if (!await _checkApkForDevice(
+          final metadata = await _checkApkForDevice(
             files,
             target,
             expectedPackage: app.packageId,
             splitNames: splits.keys,
-          )) {
-            continue;
-          }
+          );
+          if (metadata == null) continue;
           _onLog("Installing ${app.name}...", 'info');
           if (local) {
             final installed = files.length == 1
@@ -1182,13 +1184,14 @@ class AppProvider with ChangeNotifier {
               retryInstall: install,
             );
 
-            if (!output.contains('Success')) {
+            if (output != 'Success') {
               _onLog("Error installing ${app.name}: $output", 'error');
               continue;
             }
           }
           installedCount++;
           _onLog("Successfully installed ${app.name}", 'info');
+          await _applyNetflixFixesIfNeeded(metadata, target);
         } finally {
           await tempDir.delete(recursive: true);
         }
@@ -1235,7 +1238,8 @@ class AppProvider with ChangeNotifier {
     _setBusy(true);
     try {
       final filename = p.basename(apkPath);
-      if (!await _checkApkForDevice([File(apkPath)], target)) return false;
+      final metadata = await _checkApkForDevice([File(apkPath)], target);
+      if (metadata == null) return false;
       _onLog("Installing local APK: $filename", 'info');
       if (target.transport == 'local') {
         final installed = await _localPackages.installCopy(File(apkPath));
@@ -1245,6 +1249,7 @@ class AppProvider with ChangeNotifier {
               : 'Installation canceled.',
           'info',
         );
+        if (installed) await _applyNetflixFixesIfNeeded(metadata, target);
         return installed;
       }
       String output = await _adbService.installApk(target.serial, apkPath);
@@ -1258,8 +1263,9 @@ class AppProvider with ChangeNotifier {
         retryInstall: () => _adbService.installApk(target.serial, apkPath),
       );
 
-      if (output.contains('Success')) {
+      if (output == 'Success') {
         _onLog("Successfully installed local APK", 'info');
+        await _applyNetflixFixesIfNeeded(metadata, target);
         return true;
       } else {
         _onLog("Failed install: $output", 'error');
@@ -1272,7 +1278,32 @@ class AppProvider with ChangeNotifier {
     return false;
   }
 
-  Future<bool> _checkApkForDevice(
+  Future<void> _applyNetflixFixesIfNeeded(
+    ApkMetadata metadata,
+    DeviceModel target,
+  ) async {
+    bool isCurrent() => !_disposed && catalogDevice == target;
+    if (metadata.packageId != AdbService.netflixPackage || !isCurrent()) return;
+    if (target.transport == 'local') {
+      _onLog(
+        'Netflix fixes require ADB. If this tablet has the Peloton plugin, '
+            'connect from another device and use Tools → Enable/Disable Built-in Netflix.',
+        'info',
+      );
+      return;
+    }
+    // Keep the install target and the batch busy state through the plugin check.
+    try {
+      await _adbService.enableBuiltinNetflix(
+        target.serial,
+        isTargetCurrent: isCurrent,
+      );
+    } catch (e) {
+      _onLog('Netflix installed, but the Netflix fixes failed: $e', 'error');
+    }
+  }
+
+  Future<ApkMetadata?> _checkApkForDevice(
     List<File> files,
     DeviceModel target, {
     String? expectedPackage,
@@ -1280,7 +1311,7 @@ class AppProvider with ChangeNotifier {
   }) async {
     if (catalogDevice != target) {
       _onLog('Selected device changed. Installation canceled.', 'error');
-      return false;
+      return null;
     }
     final api = target.apiLevel;
     if (api == null) {
@@ -1288,7 +1319,7 @@ class AppProvider with ChangeNotifier {
         'Cannot check Android compatibility: device API level is unknown. Reconnect the device.',
         'error',
       );
-      return false;
+      return null;
     }
     try {
       final probe = _catalogService.probeService;
@@ -1300,7 +1331,7 @@ class AppProvider with ChangeNotifier {
             ]);
       if (expectedPackage != null && metadata.packageId != expectedPackage) {
         _onLog('Downloaded APK does not match $expectedPackage.', 'error');
-        return false;
+        return null;
       }
       final abis = target.installAbis;
       if (metadata.minSdk > api) {
@@ -1308,19 +1339,19 @@ class AppProvider with ChangeNotifier {
           'APK requires Android API ${metadata.minSdk}; selected device has API $api.',
           'error',
         );
-        return false;
+        return null;
       }
       if (!metadata.supportsDevice(api, abis)) {
         _onLog(
           'APK CPU architectures (${metadata.nativeAbis.join(', ')}) do not match the device (${abis.isEmpty ? 'unknown' : abis.join(', ')}).',
           'error',
         );
-        return false;
+        return null;
       }
-      return !_disposed && catalogDevice == target;
+      return !_disposed && catalogDevice == target ? metadata : null;
     } catch (error) {
       _onLog('Could not verify APK compatibility: $error', 'error');
-      return false;
+      return null;
     }
   }
 
