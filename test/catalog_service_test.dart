@@ -5,9 +5,11 @@ import 'package:openpelo/models/apk_metadata.dart';
 import 'package:openpelo/models/device_model.dart';
 import 'package:openpelo/services/apk_probe_service.dart';
 import 'package:openpelo/services/catalog_service.dart';
+import 'package:openpelo/services/catalog_download.dart';
 
 class FakeProbe extends ApkProbeService {
   int calls = 0;
+  String? packageId;
   bool unavailable = false;
   ApkProbeResult? previousResult;
   @override
@@ -16,7 +18,7 @@ class FakeProbe extends ApkProbeService {
     previousResult = previous;
     if (unavailable) throw const ApkProbeException('HTTP 404');
     return ApkProbeResult(
-      metadata: ApkMetadata(minSdk: 21, nativeAbis: []),
+      metadata: ApkMetadata(minSdk: 21, nativeAbis: [], packageId: packageId),
       contentLength: 100000,
       resolvedUrl: uri.toString(),
       etag: '"v1"',
@@ -39,6 +41,139 @@ void main() {
     name: 'Example',
     description: '',
     url: 'https://example.com/app.apk',
+  );
+
+  test(
+    'GitHub digest belongs to the selected asset and survives a restart',
+    () async {
+      final hash = 'ab' * 32;
+      final app = AppModel(
+        name: 'example',
+        description: '',
+        url: 'https://github.com/team/app/releases/latest',
+        assetName: 'app.apk',
+      );
+      final resolver = CatalogResolver((uri) async {
+        expect(
+          uri.toString(),
+          'https://api.github.com/repos/team/app/releases/latest',
+        );
+        return {
+          'assets': [
+            {'name': 'other.apk', 'digest': 'invalid'},
+            {
+              'name': 'app.apk',
+              'browser_download_url': 'https://example.com/matched.apk',
+              'digest': 'sha256:${hash.toUpperCase()}',
+            },
+          ],
+        };
+      });
+      final probe = FakeProbe();
+      addTearDown(probe.close);
+      final initial = await CatalogService(
+        probeService: probe,
+      ).refresh([app], resolveUrl: resolver.resolve);
+      expect(initial.verifiedApps['example']!.sha256, hash);
+      final service = CatalogService(probeService: probe);
+      final cache = await service.refresh([
+        app,
+      ], resolveUrl: (_) async => fail('Cache miss'));
+      final entry = cache.verifiedApps['example']!;
+      expect(entry.sha256, hash);
+      expect(entry.resolvedDownloadUrl, 'https://example.com/matched.apk');
+      await service.refresh(
+        [app],
+        force: true,
+        resolveUrl: (_) async =>
+            CatalogDownload(entry.resolvedDownloadUrl!, sha256: 'cc' * 32),
+      );
+      expect(probe.previousResult, isNull);
+    },
+  );
+
+  test(
+    'missing digest is optional, malformed fails, configured checksum wins',
+    () async {
+      AppModel github([String? pin]) => AppModel(
+        name: 'test',
+        description: '',
+        assetName: 'app.apk',
+        url: 'https://api.github.com/repos/user/app/releases/latest',
+        sha256: pin,
+      );
+      CatalogResolver release(String? digest) => CatalogResolver(
+        (_) async => {
+          'assets': [
+            {
+              'name': 'app.apk',
+              'browser_download_url': 'https://example.com/app.apk',
+              'digest': digest,
+            },
+          ],
+        },
+      );
+      expect((await release(null).resolve(github())).sha256, isNull);
+      await expectLater(
+        release('sha256:abc').resolve(github()),
+        throwsFormatException,
+      );
+      final pinned = github('11' * 32);
+      final download = await release('sha256:${'ab' * 32}').resolve(pinned);
+      final app = pinned.withProbe(
+        ApkMetadata(minSdk: 21, nativeAbis: []),
+        download.url,
+        releaseSha256: download.sha256,
+      );
+      expect(app.sha256, '11' * 32);
+    },
+  );
+
+  test(
+    'Firefox variants share the stable feed and prefer first compatible in catalog order',
+    () async {
+      var requests = 0;
+      final resolver = CatalogResolver((uri) async {
+        expect(uri.host, 'product-details.mozilla.org');
+        requests++;
+        return {'version': '162.0.1'};
+      });
+      AppModel variant(String name) => AppModel(
+        name: name,
+        description: '',
+        variantGroup: 'firefox',
+        url:
+            'https://archive.mozilla.org/pub/fenix/releases/{version}/$name-{version}.apk',
+      );
+      final entries = <String, AppModel>{};
+      for (final (name, sdk, abi) in [
+        ('arm64', 26, 'arm64-v8a'),
+        ('arm', 26, 'armeabi-v7a'),
+        ('legacy', 16, 'armeabi-v7a'),
+      ]) {
+        final app = variant(name);
+        final result = await resolver.resolve(app);
+        expect(result.url, endsWith('/162.0.1/$name-162.0.1.apk'));
+        entries[name] = app.withProbe(
+          ApkMetadata(minSdk: sdk, nativeAbis: [abi]),
+          result.url,
+        );
+      }
+      expect(requests, 1);
+      final snapshot = CatalogSnapshot(entries, {});
+      expect(
+        snapshot.forDevice(target(29, ['arm64-v8a', 'armeabi-v7a'])).keys,
+        ['arm64'],
+      );
+      expect(snapshot.forDevice(target(29, ['armeabi-v7a'])).keys, ['arm']);
+      expect(snapshot.forDevice(target(23, ['armeabi-v7a'])).keys, ['legacy']);
+      await expectLater(
+        CatalogResolver(
+          (_) async => {'version': '../bad'},
+        ).resolve(variant('arm')),
+        throwsFormatException,
+      );
+    },
   );
 
   test('filters actual ABI and API including universal and 32-bit support', () {
@@ -72,9 +207,9 @@ void main() {
       final probe = FakeProbe();
       addTearDown(probe.close);
       var resolutions = 0;
-      Future<String> resolve(AppModel app) async {
+      Future<CatalogDownload> resolve(AppModel app) async {
         resolutions++;
-        return app.url;
+        return CatalogDownload(app.url);
       }
 
       final service = CatalogService(probeService: probe, now: () => now);
@@ -99,7 +234,8 @@ void main() {
       final probe = FakeProbe();
       addTearDown(probe.close);
       final service = CatalogService(probeService: probe, now: () => now);
-      Future<String> resolve(AppModel app) async => app.url;
+      Future<CatalogDownload> resolve(AppModel app) async =>
+          CatalogDownload(app.url);
       await service.refresh([source], resolveUrl: resolve);
       probe.unavailable = true;
       final missing = await service.refresh(
@@ -125,7 +261,8 @@ void main() {
     final probe = FakeProbe();
     addTearDown(probe.close);
     final service = CatalogService(probeService: probe);
-    Future<String> resolve(AppModel app) async => app.url;
+    Future<CatalogDownload> resolve(AppModel app) async =>
+        CatalogDownload(app.url);
     await service.refresh([source], resolveUrl: resolve);
     final replacement = AppModel(
       name: source.name,
@@ -135,5 +272,42 @@ void main() {
     await service.refresh([replacement], resolveUrl: resolve);
     expect(probe.calls, 2);
     expect(probe.previousResult, isNull);
+  });
+
+  test('configured package must match both fresh and cached APKs', () async {
+    final probe = FakeProbe()..packageId = 'dev.example.beta';
+    addTearDown(probe.close);
+    Future<CatalogDownload> resolve(AppModel app) async =>
+        CatalogDownload(app.url);
+    final pinned = AppModel(
+      name: source.name,
+      description: '',
+      url: source.url,
+      packageId: 'dev.example.real',
+    );
+    for (var i = 0; i < 2; i++) {
+      final catalog = CatalogService(probeService: probe);
+      final result = await catalog.refresh([pinned], resolveUrl: resolve);
+      expect(result.verifiedApps, isEmpty);
+      expect(result.unavailable[pinned.name], contains('dev.example.real'));
+    }
+    expect(probe.calls, 1);
+    final catalog = CatalogService(probeService: probe);
+    final unpinned = await catalog.refresh([source], resolveUrl: resolve);
+    expect(unpinned.verifiedApps[source.name]!.packageId, 'dev.example.beta');
+    probe.packageId = null;
+    final missing = await catalog.refresh(
+      [pinned],
+      resolveUrl: resolve,
+      force: true,
+    );
+    expect(missing.verifiedApps, isEmpty);
+    probe.packageId = pinned.packageId;
+    final valid = await catalog.refresh(
+      [pinned],
+      resolveUrl: resolve,
+      force: true,
+    );
+    expect(valid.verifiedApps[pinned.name]!.packageId, pinned.packageId);
   });
 }

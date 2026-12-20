@@ -16,8 +16,10 @@ dependencies:
   flutter_adb:
     git:
       url: https://github.com/doudar/flutter_adb.git
+  flutter_secure_storage: 10.3.4
   http: ^1.6.0
   intl: ^0.20.3
+  mcp_dart: 2.4.5
   media_kit: ^1.2.6
   media_kit_libs_video: ^1.0.7
   media_kit_video: ^2.0.1

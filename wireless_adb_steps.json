@@ -1,12 +1,12 @@
 {
     "steps": [
         {
-            "title": "Access Settings",
-            "description": "On your Peloton tablet, tap the top or bottom right corner of the screen to open the Settings menu."
+            "title": "Join the same Wi-Fi network",
+            "description": "Connect the tablet and the device running OpenPelo to the same trusted network."
         },
         {
             "title": "Open Developer Options",
-            "description": "Go to Settings -> System -> Developer Options (if you don't see Developer Options, you need to enable it first using the Developer Mode Guide)"
+            "description": "Look in Android Settings under System. If Developer options is hidden, open Setup guide on the OpenPelo home screen."
         },
         {
             "title": "Enable Wireless Debugging",
@@ -21,8 +21,12 @@
             "description": "In the wireless debugging window, tap \"Pair device with pairing code\""
         },
         {
-            "title": "Note Pairing Information",
-            "description": "A dialog will appear showing:\n- WiFi pairing code (6 digits)\n- IP address\n- Port number\n\nKeep this window open and click Next to enter this information in OpenPelo"
+            "title": "Enter the pairing details",
+            "description": "Keep the dialog open. Choose I’m Ready below, then enter the IP address, pairing port and six-digit code. You can leave Connection Port blank and press Connect to pair first."
+        },
+        {
+            "title": "Connect after pairing",
+            "description": "Use the connection port on the tablet’s main Wireless debugging screen. It usually differs from the pairing port. Leave the pairing fields blank and press Connect again."
         }
     ]
 }

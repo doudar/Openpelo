@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
 import '../widgets/log_panel.dart';
+import '../widgets/mcp_server_dialog.dart';
 import '../widgets/app_list_widget.dart';
 import '../widgets/file_manager_dialog.dart';
 import '../widgets/guide_dialog.dart';
@@ -17,8 +19,21 @@ import '../widgets/coffee_link.dart';
 import '../theme/app_theme.dart';
 import 'wireless_connect_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      unawaited(restoreMcpServer(context, context.read<AppProvider>()));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,11 +61,36 @@ class HomeScreen extends StatelessWidget {
           ],
         ),
         actions: [
+          if (!Platform.isAndroid && !Platform.isIOS)
+            ListenableBuilder(
+              listenable: provider.mcp,
+              builder: (context, _) =>
+                  provider.mcp.running || provider.mcp.error != null
+                  ? IconButton(
+                      tooltip: provider.mcp.error != null
+                          ? 'MCP server needs attention'
+                          : provider.mcp.control
+                          ? 'MCP running · Control'
+                          : 'MCP running · Read only',
+                      onPressed: () => showMcpSettings(context, provider),
+                      icon: Icon(
+                        provider.mcp.error == null
+                            ? Icons.hub
+                            : Icons.warning_amber,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
           const CoffeeLink(),
           PopupMenuButton<String>(
             tooltip: 'Open tools menu',
             onSelected: (value) async {
-              if (value == 'uninstall') {
+              if (value == 'device_report') {
+                final device = provider.selectedDevice;
+                if (device != null) showDeviceReport(context, provider, device);
+              } else if (value == 'mcp') {
+                showMcpSettings(context, provider);
+              } else if (value == 'uninstall') {
                 if (provider.selectedDevice == null) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text("No device selected")),
@@ -130,6 +170,13 @@ class HomeScreen extends StatelessWidget {
             },
             itemBuilder: (context) => [
               if (!provider.usingLocalDevice) ...[
+                PopupMenuItem(
+                  value: 'device_report',
+                  enabled: provider.selectedDevice != null && !provider.isBusy,
+                  child: const Text('Device report'),
+                ),
+                if (!Platform.isAndroid && !Platform.isIOS)
+                  const PopupMenuItem(value: 'mcp', child: Text('MCP server')),
                 const PopupMenuItem(
                   value: 'installed_apps',
                   child: Text('Installed App Manager'),
@@ -836,10 +883,12 @@ Future<bool> _showReinstallDialog(BuildContext context, String appName) async {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Signature Mismatch'),
+          scrollable: true,
           content: Text(
-            'The installed version of $appName has a different signature. '
-            'Do you want to uninstall the old version and continue installing the new one?\n\n'
-            'This will delete the app data.',
+            'An installed app shares the package ID of $appName but has a different signature. '
+            'It may be a different app or fork.\n\n'
+            'Choose Cancel to keep your data and look for an update from the original source. '
+            'Uninstall & Reinstall deletes the installed app and its local data, even if the new installation fails.',
           ),
           actions: [
             TextButton(
@@ -942,11 +991,21 @@ void _showRotateScreenDialog(BuildContext context, AppProvider provider) async {
 
 void _showBuiltinNetflixDialog(BuildContext context, AppProvider provider) {
   final colorScheme = Theme.of(context).colorScheme;
-  final serial = provider.selectedDevice!.serial;
-  final deviceName = provider.selectedDevice!.name ?? serial;
+  final target = provider.selectedDevice!;
+  final deviceName = target.name ?? target.serial;
 
   Future<void> runNetflixTool(bool enabled) async {
     Navigator.pop(context);
+    if (provider.selectedDevice != target || provider.isBusy) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Device changed or busy. Check the target and try again.',
+          ),
+        ),
+      );
+      return;
+    }
 
     showDialog(
       context: context,
@@ -983,6 +1042,7 @@ void _showBuiltinNetflixDialog(BuildContext context, AppProvider provider) {
           size: 48,
         ),
         title: Text(allOk ? "Netflix Updated" : "Netflix Update Incomplete"),
+        scrollable: true,
         content: SizedBox(
           width: double.maxFinite,
           child: Column(
@@ -1026,6 +1086,7 @@ void _showBuiltinNetflixDialog(BuildContext context, AppProvider provider) {
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text("Built-in Netflix"),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1033,14 +1094,13 @@ void _showBuiltinNetflixDialog(BuildContext context, AppProvider provider) {
           Text("Target device: $deviceName"),
           const SizedBox(height: 12),
           const Text(
-            "Enable applies the Netflix Doze/appops exceptions and disables "
-            "com.onepeloton.systempluginui so the built-in Netflix launcher "
-            "is not killed by the OEM subscription check.",
+            "On some tablets, Peloton shows a metrics bar over Netflix or closes it after inactivity. "
+            "Enable Netflix checks for the built-in app and Peloton plugin, "
+            "allows Netflix background activity and disables com.onepeloton.systempluginui.",
           ),
           const SizedBox(height: 12),
           const Text(
-            "Caution: disabling com.onepeloton.systempluginui can break "
-            "OEM/system features. Restore defaults if anything misbehaves.",
+            "Other Peloton overlays may disappear. Restore Defaults re-enables the plugin and resets the Netflix exceptions.",
             style: TextStyle(fontWeight: FontWeight.w600),
           ),
         ],
@@ -1238,7 +1298,9 @@ void _showDeveloperOptionsDialog(BuildContext context, AppProvider provider) {
   final deviceName = provider.selectedDevice!.name ?? serial;
 
   // Track checkbox state in the dialog
-  bool wirelessDebugging = true;
+  final api = provider.selectedDevice!.apiLevel;
+  final supportsPairing = api == null || api >= 30;
+  bool wirelessDebugging = supportsPairing;
   bool stayAwake = false;
 
   showDialog(
@@ -1246,6 +1308,7 @@ void _showDeveloperOptionsDialog(BuildContext context, AppProvider provider) {
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setDialogState) => AlertDialog(
         title: const Text("Enable Developer Settings"),
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1257,11 +1320,14 @@ void _showDeveloperOptionsDialog(BuildContext context, AppProvider provider) {
             const SizedBox(height: 16),
             CheckboxListTile(
               value: wirelessDebugging,
-              onChanged: (v) =>
-                  setDialogState(() => wirelessDebugging = v ?? false),
+              onChanged: supportsPairing
+                  ? (v) => setDialogState(() => wirelessDebugging = v ?? false)
+                  : null,
               title: const Text("Wireless Debugging"),
-              subtitle: const Text(
-                "Adds quick settings tile & enables wireless ADB",
+              subtitle: Text(
+                supportsPairing
+                    ? 'Adds the quick settings tile and requests wireless debugging on Android 11 or later.'
+                    : 'For Android 10 or earlier, use Wi-Fi ADB → Pair using USB.',
               ),
               controlAffinity: ListTileControlAffinity.leading,
               dense: true,

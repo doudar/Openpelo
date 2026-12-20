@@ -106,7 +106,7 @@ class WirelessConnectionManager {
           if (_active && failures == 1) {
             adb.onLog(
               'WiFi connection unavailable; retrying automatically. '
-                  'After a reboot, enable Wireless debugging once to set it up again. '
+                  'After a reboot, try Pair using USB again or turn Wireless debugging back on if available. '
                   '($error)',
               'info',
             );

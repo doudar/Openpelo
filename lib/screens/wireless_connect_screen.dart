@@ -168,6 +168,7 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text("No USB Device Found"),
+          scrollable: true,
           content: const Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -175,13 +176,11 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
               Text("To use this feature:"),
               SizedBox(height: 12),
               Text(
-                "1. Enable Developer Mode on your Peloton\n"
-                "   (Settings → Device Preferences → tap Build Number 7 times)",
+                "1. In Android Settings, look under About tablet or Device Preferences and tap Build number seven times.",
               ),
               SizedBox(height: 8),
               Text(
-                "2. Enable USB Debugging\n"
-                "   (Settings → Developer Options → USB Debugging)",
+                "2. Turn on USB debugging in Developer options, sometimes under System.",
               ),
               SizedBox(height: 8),
               Text(
@@ -192,7 +191,9 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
                 "4. Accept the \"Allow USB debugging\" prompt on the Peloton",
               ),
               SizedBox(height: 8),
-              Text("5. Press Refresh on the home screen, then try again"),
+              Text(
+                "5. Tap Refresh Devices on the home screen, then try again.",
+              ),
             ],
           ),
           actions: [
@@ -271,7 +272,7 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
           title: const Text("Wireless ADB Enabled"),
           content: Text(
             "Successfully connected wirelessly to $ip:5555.\n\n"
-            "You can now unplug the USB cable — ADB will continue over WiFi.",
+            "You can now unplug the USB cable. After a tablet restart, you may need to use Pair using USB again.",
           ),
           actions: [
             TextButton(
@@ -334,7 +335,24 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "Follow these steps to enable Wireless Debugging:",
+                  'Connect without a pairing code',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'On Android 10 or earlier, or if Wireless debugging is missing, start with USB. Join the same trusted Wi-Fi network on both devices and approve USB debugging on the tablet.',
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: context.watch<AppProvider>().isBusy
+                      ? null
+                      : _showPairViaUsbDialog,
+                  icon: const Icon(Icons.usb),
+                  label: const Text('Pair using USB'),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Pair with a code on Android 11 or later',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 20),
@@ -396,7 +414,7 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
           ),
           const SizedBox(height: 10),
           const Text(
-            "Enter the IP address, pairing code, and ports from the Wireless Debugging screen on your Peloton.",
+            "For a new pairing, use Wireless debugging on the tablet. To reconnect after USB setup, enter the tablet’s IP address and connection port 5555. Leave both pairing fields blank.",
           ),
           const SizedBox(height: 20),
 

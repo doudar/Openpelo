@@ -9,11 +9,12 @@ import 'package:openpelo/services/config_service.dart';
 class BatchProvider extends AppProvider {
   List<AppModel> installedBatch = [];
   @override
-  Future<void> installCatalogApps(
+  Future<int> installCatalogApps(
     List<AppModel> apps,
     Future<bool> Function(String) onConfirmReinstall,
   ) async {
     installedBatch = apps;
+    return apps.length;
   }
 }
 

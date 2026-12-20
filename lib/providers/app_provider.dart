@@ -11,6 +11,8 @@ import 'package:path/path.dart' as p;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../mcp/local_server.dart';
+import '../services/device_report.dart';
 import '../services/adb_service.dart';
 import '../services/usb_diagnostics.dart';
 import '../services/wireless_connection_manager.dart';
@@ -21,7 +23,7 @@ import '../services/scrcpy_service.dart';
 import '../services/device_file_parser.dart';
 import '../services/desktop_update.dart';
 import '../services/local_packages.dart';
-import '../services/release_asset_selector.dart';
+import '../services/catalog_download.dart';
 import '../models/app_model.dart';
 import '../models/device_file_model.dart';
 import '../models/device_model.dart';
@@ -41,6 +43,7 @@ class AppProvider with ChangeNotifier {
     'openpelo/native_file_picker',
   );
 
+  final mcp = LocalMcpServer();
   final AdbService _adbService;
   final ConfigService _configService;
   final CatalogService _catalogService;
@@ -165,6 +168,12 @@ class AppProvider with ChangeNotifier {
       },
     );
   }
+
+  Future<DeviceReport> readDeviceReport(DeviceModel device) =>
+      DeviceReportService(_adbService).read(device);
+
+  Future<List<Map<String, String>>> discoverWirelessServices() =>
+      _adbService.getMdnsServices();
 
   Future<UsbDiagnostics> inspectUsbConnection() {
     // A previously authorized Peloton can drop out of the selected-device
@@ -538,18 +547,20 @@ class AppProvider with ChangeNotifier {
     });
   }
 
-  Future<void> _checkDevices({bool silent = false}) async {
-    if (_isCheckingDevices || _disposed || usingLocalDevice) return;
+  // Return this scan's results before Wi-Fi deduplication. A skipped scan
+  // cannot confirm a new connection from the previous device list.
+  Future<List<DeviceModel>> _checkDevices({bool silent = false}) async {
+    if (_isCheckingDevices || _disposed || usingLocalDevice) return const [];
     _isCheckingDevices = true;
     try {
       var detected = await _adbService.getConnectedDevices();
-      if (_disposed || usingLocalDevice) return;
+      if (_disposed || usingLocalDevice) return const [];
       if (!isBusy && !isRecording && !_screenStreamActive) {
         if (await _wirelessConnections.maintain(detected)) {
           detected = await _adbService.getConnectedDevices();
         }
       }
-      if (_disposed || usingLocalDevice) return;
+      if (_disposed || usingLocalDevice) return const [];
       final newDevices = prioritizeDeviceConnections(detected);
       if (!listEquals(newDevices, devices)) {
         devices = newDevices;
@@ -609,6 +620,7 @@ class AppProvider with ChangeNotifier {
         notifyListeners();
       }
       unawaited(refreshDeviceResources());
+      return detected;
     } finally {
       _isCheckingDevices = false;
     }
@@ -636,7 +648,7 @@ class AppProvider with ChangeNotifier {
       final sources = await _configService.loadApps();
       final catalog = await _catalogService.refresh(
         sources.values,
-        resolveUrl: _resolveDownloadUrl,
+        resolveUrl: CatalogResolver(_readRelease).resolve,
         force: force,
       );
       if (_disposed ||
@@ -653,9 +665,9 @@ class AppProvider with ChangeNotifier {
       }
       _catalogSelections.retainAll(validSelections);
       catalogUnavailable = catalog.unavailable;
-      final incompatible = catalog.verifiedApps.length - availableApps.length;
+      final hidden = catalog.verifiedApps.length - availableApps.length;
       catalogStatus =
-          '${availableApps.length} compatible · $incompatible incompatible'
+          '${availableApps.length} compatible · $hidden incompatible or alternate builds'
           ' · ${catalog.unavailable.length} unavailable or unverified. Checked daily.';
       for (final entry in catalog.unavailable.entries) {
         _onLog('Catalog: ${entry.key}: ${entry.value}', 'info');
@@ -774,64 +786,17 @@ class AppProvider with ChangeNotifier {
     }
   }
 
-  Future<String> _resolveDownloadUrl(AppModel app) async {
-    try {
-      final url = app.url;
-      final uri = Uri.parse(url);
-      if (uri.host == 'github.com' && uri.pathSegments.length >= 2) {
-        final owner = uri.pathSegments[0];
-        final repo = uri.pathSegments[1];
-        if (uri.pathSegments.contains('releases') &&
-            uri.pathSegments.contains('latest')) {
-          final apiUrl = Uri.https(
-            'api.github.com',
-            '/repos/$owner/$repo/releases/latest',
-          );
-          final apiApp = AppModel(
-            name: app.name,
-            description: app.description,
-            url: apiUrl.toString(),
-            assetName: app.assetName,
-            assetPattern: app.assetPattern,
-            packageId: app.packageId,
-            sha256: app.sha256,
-          );
-          return _resolveDownloadUrl(apiApp);
-        }
-      }
-      if (uri.host == 'api.github.com') {
-        _onLog("Resolving GitHub API URL...", 'info');
-        final response = await _httpGetWithWindowsTlsFallback(
-          uri,
-          headers: _githubApiHeaders,
-        );
-
-        if (response.statusCode == 200) {
-          final json = jsonDecode(response.body);
-          final List<dynamic> assets = json['assets'] ?? [];
-          if (assets.isEmpty) {
-            throw StateError('Release contains no APK assets.');
-          }
-
-          final selectedName = selectApkAssetName(
-            assets.map((asset) => asset['name'].toString()),
-            exactName: app.assetName,
-            globPattern: app.assetPattern,
-          );
-          final selected = assets.singleWhere(
-            (asset) => asset['name'].toString() == selectedName,
-          );
-          return selected['browser_download_url'].toString();
-        }
-        throw StateError(
-          'Release lookup failed (HTTP ${response.statusCode}).',
-        );
-      }
-      return url;
-    } catch (e) {
-      _onLog("Error resolving URL: $e", 'error');
-      rethrow;
+  Future<Map<String, dynamic>> _readRelease(Uri uri) async {
+    final response = await _httpGetWithWindowsTlsFallback(
+      uri,
+      headers: uri.host == 'api.github.com'
+          ? _githubApiHeaders
+          : const {'Accept': 'application/json'},
+    );
+    if (response.statusCode != 200) {
+      throw StateError('Release lookup failed (HTTP ${response.statusCode}).');
     }
+    return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
   Map<String, String> _buildDownloadHeaders(Uri uri) {
@@ -1097,12 +1062,16 @@ class AppProvider with ChangeNotifier {
       output,
       packageHint,
     );
-    if (conflictingPkg == null || selectedDevice?.serial != deviceSerial) {
+    if (conflictingPkg == null ||
+        (packageHint != null && packageHint != conflictingPkg) ||
+        selectedDevice?.serial != deviceSerial) {
       return output;
     }
 
-    final shouldUninstall = await onConfirmReinstall(appName);
-    if (!shouldUninstall) {
+    final shouldUninstall = await onConfirmReinstall(
+      '$appName ($conflictingPkg)',
+    );
+    if (!shouldUninstall || selectedDevice?.serial != deviceSerial) {
       return output;
     }
 
@@ -1130,25 +1099,25 @@ class AppProvider with ChangeNotifier {
   ) => installCatalogApps(recommendedApps, onConfirmReinstall);
 
   /// Both install actions use the same checks and capture a fixed batch.
-  @protected
-  Future<void> installCatalogApps(
+  Future<int> installCatalogApps(
     List<AppModel> apps,
     Future<bool> Function(String appName) onConfirmReinstall,
   ) async {
     final target = catalogDevice;
-    if (_disposed || target == null || isBusy) return;
+    if (_disposed || target == null || isBusy) return 0;
     final appsToInstall = List<AppModel>.of(apps);
-    if (appsToInstall.isEmpty) return;
+    if (appsToInstall.isEmpty) return 0;
+    var installedCount = 0;
 
     _setBusy(true);
 
     try {
       for (final app in appsToInstall) {
-        final downloadUrl =
-            app.resolvedDownloadUrl ?? await _resolveDownloadUrl(app);
-
-        final downloadUri = Uri.parse(downloadUrl);
-        _onLog("Downloading ${app.name} from $downloadUrl...", 'info');
+        final download = app.resolvedDownloadUrl == null
+            ? await CatalogResolver(_readRelease).resolve(app)
+            : CatalogDownload(app.resolvedDownloadUrl!, sha256: app.sha256);
+        final downloadUri = Uri.parse(download.url);
+        _onLog("Downloading ${app.name} from ${download.url}...", 'info');
         final local = target.transport == 'local';
         final tempDir = local
             ? await _localPackages.stagingDirectory()
@@ -1161,7 +1130,9 @@ class AppProvider with ChangeNotifier {
           final apkPath = p.join(tempDir.path, filename);
           final file = File(apkPath);
           final ok = await _downloadToFile(downloadUri, file);
-          final isValid = ok && await _validateDownloadedApk(file, app.sha256);
+          final isValid =
+              ok &&
+              await _validateDownloadedApk(file, app.sha256 ?? download.sha256);
           if (isValid) {
             if (!await _checkApkForDevice(
               file,
@@ -1179,6 +1150,7 @@ class AppProvider with ChangeNotifier {
                 );
                 break;
               }
+              installedCount++;
               _onLog("Successfully installed ${app.name}", 'info');
               continue;
             }
@@ -1198,6 +1170,7 @@ class AppProvider with ChangeNotifier {
             );
 
             if (output.contains('Success')) {
+              installedCount++;
               _onLog("Successfully installed ${app.name}", 'info');
             } else {
               _onLog("Error installing ${app.name}: $output", 'error');
@@ -1214,13 +1187,14 @@ class AppProvider with ChangeNotifier {
     } finally {
       _setBusy(false);
     }
+    return installedCount;
   }
 
-  Future<void> installLocalApk(
+  Future<bool> installLocalApk(
     Future<bool> Function(String appName) onConfirmReinstall,
   ) async {
     final target = catalogDevice;
-    if (target == null || isBusy) return;
+    if (target == null || isBusy) return false;
 
     String? path;
     try {
@@ -1229,28 +1203,28 @@ class AppProvider with ChangeNotifier {
           : await _pickApkWithFilePicker();
     } on PlatformException catch (e) {
       _onLog("Could not open APK picker: ${e.message ?? e.code}", 'error');
-      return;
+      return false;
     } catch (e) {
       _onLog("Could not open APK picker: $e", 'error');
-      return;
+      return false;
     }
 
     if (path == null) {
       _onLog("Local APK install canceled.", 'info');
-      return;
+      return false;
     }
 
     if (p.extension(path).toLowerCase() != '.apk') {
       _onLog("Selected file is not an APK: ${p.basename(path)}", 'error');
-      return;
+      return false;
     }
 
     final apkPath = path;
-    if (catalogDevice != target || isBusy) return;
+    if (catalogDevice != target || isBusy) return false;
     _setBusy(true);
     try {
       final filename = p.basename(apkPath);
-      if (!await _checkApkForDevice(File(apkPath), target)) return;
+      if (!await _checkApkForDevice(File(apkPath), target)) return false;
       _onLog("Installing local APK: $filename", 'info');
       if (target.transport == 'local') {
         final installed = await _localPackages.installCopy(File(apkPath));
@@ -1260,7 +1234,7 @@ class AppProvider with ChangeNotifier {
               : 'Installation canceled.',
           'info',
         );
-        return;
+        return installed;
       }
       String output = await _adbService.installApk(target.serial, apkPath);
 
@@ -1275,6 +1249,7 @@ class AppProvider with ChangeNotifier {
 
       if (output.contains('Success')) {
         _onLog("Successfully installed local APK", 'info');
+        return true;
       } else {
         _onLog("Failed install: $output", 'error');
       }
@@ -1283,6 +1258,7 @@ class AppProvider with ChangeNotifier {
     } finally {
       _setBusy(false);
     }
+    return false;
   }
 
   Future<bool> _checkApkForDevice(
@@ -1349,8 +1325,11 @@ class AppProvider with ChangeNotifier {
     return result?.path;
   }
 
-  void toggleRecording() async {
-    if (selectedDevice == null) return;
+  String? recordingSerial;
+
+  Future<bool> toggleRecording() async {
+    final serial = recordingSerial ?? selectedDevice?.serial;
+    if (serial == null) return false;
 
     if (isRecording) {
       // Stop recording
@@ -1365,6 +1344,7 @@ class AppProvider with ChangeNotifier {
         // Wait a bit?
         await Future.delayed(Duration(seconds: 1));
       }
+      recordingSerial = null;
       isRecording = false;
       notifyListeners();
 
@@ -1374,8 +1354,9 @@ class AppProvider with ChangeNotifier {
         final date = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
         final filename = "recording_$date.mp4";
         final savePath = p.join(saveLocation, filename);
-        await _adbService.pullRecording(selectedDevice!.serial, savePath);
+        await _adbService.pullRecording(serial, savePath);
         _onLog("Recording saved to $savePath", 'info');
+        return true;
       } catch (e) {
         _onLog("Failed to save recording: $e", 'error');
       } finally {
@@ -1383,28 +1364,31 @@ class AppProvider with ChangeNotifier {
       }
     } else {
       try {
-        _recordingProcess = await _adbService.startRecording(
-          selectedDevice!.serial,
-        );
+        _recordingProcess = await _adbService.startRecording(serial);
+        recordingSerial = serial;
         isRecording = true;
         _onLog("Recording started...", 'info');
         notifyListeners();
+        return true;
       } catch (e) {
         _onLog("Failed to start recording: $e", 'error');
       }
     }
+    return false;
   }
 
-  Future<void> takeScreenshot() async {
-    if (selectedDevice == null) return;
+  Future<bool> takeScreenshot() async {
+    if (selectedDevice == null) return false;
     try {
       final date = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
       final filename = "screenshot_$date.png";
       final savePath = p.join(saveLocation, filename);
       await _adbService.takeScreenshot(selectedDevice!.serial, savePath);
       _onLog("Screenshot saved to $savePath", 'info');
+      return true;
     } catch (e) {
       _onLog("Screenshot failed: $e", 'error');
+      return false;
     }
   }
 
@@ -1585,9 +1569,12 @@ class AppProvider with ChangeNotifier {
     }
   }
 
-  /// Enable wireless ADB on a USB-connected device.
-  /// Switches it to tcpip mode, discovers its IP, and connects wirelessly.
+  /// Enable wireless ADB and verify the USB target on the new transport.
   Future<String?> enableWirelessViaUsb(String serial) async {
+    final usb = devices
+        .where((d) => d.transport == 'usb' && d.serial == serial)
+        .firstOrNull;
+    if (usb == null || isBusy || usingLocalDevice) return null;
     _setBusy(true);
     try {
       _onLog("Querying device IP address...", 'info');
@@ -1608,15 +1595,26 @@ class AppProvider with ChangeNotifier {
       _onLog("Device IP: $ip. Connecting wirelessly...", 'info');
       await _adbService.connectWifi(ip, port: '5555');
 
+      await Future.delayed(const Duration(seconds: 2));
+      final detected = await _checkDevices();
+      final confirmed = detected.any(
+        (d) =>
+            d.status == 'device' &&
+            d.transport == 'wifi' &&
+            d.serial == '$ip:5555' &&
+            (usb.identityKey == null || d.identityKey == usb.identityKey),
+      );
+      if (!confirmed) {
+        _onLog(
+          'Could not confirm the USB device at $ip:5555. Keep the cable connected and try again.',
+          'error',
+        );
+        return null;
+      }
       _onLog(
         "Wireless connection established. You can now unplug the USB cable.",
         'status',
       );
-
-      // Wait a bit and refresh device list
-      await Future.delayed(const Duration(seconds: 2));
-      await _checkDevices();
-
       return ip;
     } catch (e) {
       _onLog("Failed to enable wireless ADB via USB: $e", 'error');
@@ -1929,7 +1927,8 @@ class AppProvider with ChangeNotifier {
   Future<Map<String, int>> uninstallPelotonPackages(
     List<String> packages,
   ) async {
-    if (selectedDevice == null) return {'success': 0, 'fail': 0};
+    final target = selectedDevice;
+    if (target == null) return {'success': 0, 'fail': 0};
 
     _setBusy(true);
 
@@ -1938,11 +1937,9 @@ class AppProvider with ChangeNotifier {
 
     try {
       for (final pkg in packages) {
+        if (selectedDevice != target) break;
         _onLog("Uninstalling $pkg...", 'info');
-        String output = await _adbService.uninstallPackage(
-          selectedDevice!.serial,
-          pkg,
-        );
+        String output = await _adbService.uninstallPackage(target.serial, pkg);
 
         if (output.contains('Success')) {
           success++;
@@ -1952,10 +1949,8 @@ class AppProvider with ChangeNotifier {
             "Standard uninstall failed, trying user 0 override...",
             'info',
           );
-          output = await _adbService.uninstallPackageUser0(
-            selectedDevice!.serial,
-            pkg,
-          );
+          if (selectedDevice != target) break;
+          output = await _adbService.uninstallPackageUser0(target.serial, pkg);
           if (output.contains('Success')) {
             success++;
             _onLog("Successfully uninstalled $pkg (user 0)", 'status');
@@ -2117,6 +2112,7 @@ class AppProvider with ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    mcp.dispose();
     _wirelessConnections.dispose();
     _heartbeatTimer?.cancel();
     _recordingProcess?.kill();

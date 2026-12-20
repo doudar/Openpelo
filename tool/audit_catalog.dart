@@ -7,7 +7,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/services/apk_probe_service.dart';
-import 'package:openpelo/services/release_asset_selector.dart';
+import 'package:openpelo/services/catalog_download.dart';
 
 Future<void> main(List<String> args) async {
   final config =
@@ -17,46 +17,22 @@ Future<void> main(List<String> args) async {
             ).readAsString(),
           )
           as Map<String, dynamic>;
-  final releases = <String, Future<Map<String, dynamic>>>{};
+  final resolver = CatalogResolver(readRelease);
   final probe = ApkProbeService();
   try {
     for (final entry in (config['apps'] as Map<String, dynamic>).entries) {
       final app = AppModel.fromJson(entry.key, entry.value);
       final record = <String, dynamic>{'app': app.name, 'source': app.url};
       try {
-        var uri = Uri.parse(app.url);
-        if (uri.host == 'github.com' &&
-            uri.pathSegments.length >= 2 &&
-            uri.pathSegments.contains('releases') &&
-            uri.pathSegments.contains('latest')) {
-          uri = Uri.https(
-            'api.github.com',
-            '/repos/${uri.pathSegments.take(2).join('/')}/releases/latest',
-          );
-        }
-        if (uri.host == 'api.github.com') {
-          final release = await releases.putIfAbsent(
-            uri.toString(),
-            () => readRelease(uri),
-          );
-          final assets = release['assets'] as List;
-          final name = selectApkAssetName(
-            assets.map((asset) => asset['name'] as String),
-            exactName: app.assetName,
-            globPattern: app.assetPattern,
-          );
-          uri = Uri.parse(
-            assets.singleWhere(
-                  (asset) => asset['name'] == name,
-                )['browser_download_url']
-                as String,
-          );
-        }
-        // Keep the stable URL, not the expiring signed CDN redirect.
+        final download = await resolver.resolve(app);
+        final uri = Uri.parse(download.url);
+        record['expectedSha256'] = app.sha256 ?? download.sha256;
         record['download'] = uri.toString();
         final result = await probe.probe(uri);
         record['metadata'] = result.metadata.toJson();
         record['bytes'] = result.contentLength;
+        final mismatch = app.packageMismatch(result.metadata);
+        if (mismatch != null) throw FormatException(mismatch);
         record['status'] = 'verified';
       } catch (error) {
         record['status'] = 'unverified';
@@ -90,7 +66,7 @@ Future<Map<String, dynamic>> readRelease(Uri uri) async {
       '-H',
       'User-Agent: OpenPelo/1.0',
       '-H',
-      'Accept: application/vnd.github+json',
+      'Accept: application/json',
       uri.toString(),
     ]);
     if (result.exitCode != 0) {
@@ -101,10 +77,7 @@ Future<Map<String, dynamic>> readRelease(Uri uri) async {
     final response = await http
         .get(
           uri,
-          headers: {
-            'User-Agent': 'OpenPelo/1.0',
-            'Accept': 'application/vnd.github+json',
-          },
+          headers: {'User-Agent': 'OpenPelo/1.0', 'Accept': 'application/json'},
         )
         .timeout(const Duration(seconds: 30));
     if (response.statusCode != 200) {
