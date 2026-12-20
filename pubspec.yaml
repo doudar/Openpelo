@@ -1,7 +1,7 @@
 name: openpelo
 description: "Your Machine, Your Apps"
 publish_to: 'none'
-version: 1.0.92
+version: 1.0.93
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
