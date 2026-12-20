@@ -63,6 +63,10 @@ the same publisher. A version-pinned catalog entry offers that version.
 For OpenPelo itself, choose **Tools → Check For Updates**, then **Download
 update** and **Install update** when a newer signed Android release is
 available. The tablet handles installation locally after the initial setup.
+If the update uses a different signing key, OpenPelo shows **View release**
+instead. Android requires a fresh install in that case. Uninstalling OpenPelo
+clears its local data, so save anything you need and make sure you have a
+way to reinstall from another device first. OpenPelo never uninstalls itself.
 
 ### From an Android phone or tablet
 

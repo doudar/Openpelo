@@ -19,8 +19,20 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** A split set is one package. Android validates and installs all APKs atomically. */
-internal suspend fun installSplitPackage(activity: Activity, files: List<File>): Boolean =
+internal class InstallFailure(status: Int, val detail: String?) : Exception(
+    when (status) {
+        PackageInstaller.STATUS_FAILURE_BLOCKED -> "Android blocked the install. Check device restrictions and permission to install from OpenPelo."
+        PackageInstaller.STATUS_FAILURE_CONFLICT -> "The APK conflicts with an installed app. Check that both versions use the same signing key."
+        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "This build is incompatible with the tablet’s Android version or processor."
+        PackageInstaller.STATUS_FAILURE_INVALID -> "Android found an invalid APK. Download a fresh copy and try again."
+        PackageInstaller.STATUS_FAILURE_STORAGE -> "Android could not save the app. Free up storage and try again."
+        PackageInstaller.STATUS_FAILURE_TIMEOUT -> "Android timed out. Retry and confirm the install when prompted."
+        else -> "Android could not install the app. Check free space and device restrictions."
+    }
+)
+
+/** Use a session even for one APK so Android reports the reason if an update fails. */
+internal suspend fun installPackage(activity: Activity, files: List<File>): Boolean =
     withContext(Dispatchers.IO) {
         val context = activity.applicationContext
         val installer = context.packageManager.packageInstaller
@@ -44,8 +56,9 @@ internal suspend fun installSplitPackage(activity: Activity, files: List<File>):
                         }
                         PackageInstaller.STATUS_SUCCESS -> result.complete(true)
                         PackageInstaller.STATUS_FAILURE_ABORTED -> result.complete(false)
-                        else -> error(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                            ?: "Android declined the package (status $status).")
+                        else -> result.completeExceptionally(
+                            InstallFailure(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
+                        )
                     }
                 } catch (e: Exception) {
                     result.completeExceptionally(e)

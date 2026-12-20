@@ -33,6 +33,9 @@ import '../models/device_resources.dart';
 import '../models/installed_app_model.dart';
 import 'package:intl/intl.dart';
 
+typedef FileDownload =
+    Future<bool> Function(Uri url, File file, {void Function(int)? onBytes});
+
 class LogEntry {
   final String timestamp;
   final String message;
@@ -50,7 +53,7 @@ class AppProvider with ChangeNotifier {
   final ConfigService _configService;
   final CatalogService _catalogService;
   final LocalPackages _localPackages;
-  late final Future<bool> Function(Uri, File) _downloadApk;
+  late final FileDownload _downloadFile;
   DeviceModel? localDevice;
   bool _usingLocalDevice = false;
   bool get usingLocalDevice => _usingLocalDevice;
@@ -146,6 +149,7 @@ class AppProvider with ChangeNotifier {
   DesktopPackage? get updatePackage => _desktopUpdate?.package;
   File? _downloadedUpdate;
   bool get updateReady => _downloadedUpdate != null;
+  bool updateRequiresReinstall = false;
   bool isPreparingUpdate = false;
   int? updatePercent;
   String? updateMessage;
@@ -155,12 +159,12 @@ class AppProvider with ChangeNotifier {
     ConfigService? configService,
     CatalogService? catalogService,
     LocalPackages? localPackages,
-    Future<bool> Function(Uri, File)? downloadApk,
+    FileDownload? downloadFile,
   }) : _adbService = adbService ?? AdbService(onLog: (m, t) {}),
        _configService = configService ?? ConfigService(),
        _localPackages = localPackages ?? LocalPackages(),
        _catalogService = catalogService ?? CatalogService() {
-    _downloadApk = downloadApk ?? _downloadToFile;
+    _downloadFile = downloadFile ?? _downloadToFile;
     _wirelessConnections = WirelessConnectionManager(
       adb: _adbService,
       save: (data) async {
@@ -356,13 +360,9 @@ class AppProvider with ChangeNotifier {
       }
 
       latestAppVersion = _normalizeVersion(resolvedLatest);
-      final update = DesktopUpdate.fromRelease(release, DesktopPackage.current);
-      if (update?.url != _desktopUpdate?.url ||
-          update?.checksum != _desktopUpdate?.checksum) {
-        _downloadedUpdate = null;
-        updateMessage = null;
-      }
-      _desktopUpdate = update;
+      setAvailableUpdate(
+        DesktopUpdate.fromRelease(release, DesktopPackage.current),
+      );
       if (htmlUrl.isNotEmpty) {
         latestReleasePageUrl = Uri.parse(htmlUrl);
       }
@@ -375,10 +375,33 @@ class AppProvider with ChangeNotifier {
     }
   }
 
+  @protected
+  void setAvailableUpdate(DesktopUpdate? update) {
+    if (update?.url != _desktopUpdate?.url ||
+        update?.checksum != _desktopUpdate?.checksum) {
+      _downloadedUpdate = null;
+      updateRequiresReinstall = false;
+      updateMessage = null;
+    }
+    _desktopUpdate = update;
+  }
+
+  Future<void> _validateAndroidUpdate(File file) async {
+    final metadata = await _catalogService.probeService.inspectFile(file);
+    if (metadata.packageId != 'com.doudar.openpelo' ||
+        metadata.versionName != latestAppVersion) {
+      throw const FormatException(
+        'APK does not match the expected OpenPelo release.',
+      );
+    }
+    await _localPackages.checkUpdateSigner(file);
+  }
+
   Future<void> prepareOrOpenUpdate() async {
     final update = _desktopUpdate;
     if (_disposed ||
         update == null ||
+        updateRequiresReinstall ||
         (update.package == DesktopPackage.android && isBusy) ||
         !isUpdateAvailable ||
         isCheckingForUpdate ||
@@ -394,7 +417,7 @@ class AppProvider with ChangeNotifier {
       final file = _downloadedUpdate;
       if (file == null) {
         _downloadedUpdate = await update.download(
-          (url, file) => _downloadToFile(
+          (url, file) => _downloadFile(
             url,
             file,
             onBytes: (count) {
@@ -408,19 +431,15 @@ class AppProvider with ChangeNotifier {
           createDirectory: update.package == DesktopPackage.android
               ? _localPackages.stagingDirectory
               : null,
+          validatePackage: update.package == DesktopPackage.android
+              ? _validateAndroidUpdate
+              : null,
         );
       } else if (!await update.matches(file)) {
         _downloadedUpdate = null;
         updateMessage = 'The downloaded package changed. Download it again.';
       } else if (!_disposed) {
         if (update.package == DesktopPackage.android) {
-          final metadata = await _catalogService.probeService.inspectFile(file);
-          if (metadata.packageId != 'com.doudar.openpelo' ||
-              metadata.versionName != latestAppVersion) {
-            throw const FormatException(
-              'APK does not match the expected OpenPelo release.',
-            );
-          }
           final installed = await _localPackages.installStaged(file);
           updateMessage = installed
               ? 'OpenPelo update installed.'
@@ -435,6 +454,10 @@ class AppProvider with ChangeNotifier {
               'Could not open the update. You can open it at ${file.path}.';
         }
       }
+    } on PlatformException catch (e) {
+      updateRequiresReinstall = e.code == 'signing_conflict';
+      updateMessage = e.message ?? 'Could not prepare the OpenPelo update.';
+      _onLog([updateMessage!, ?e.details].join(' '), 'error');
     } catch (e) {
       updateMessage = 'Update failed: $e';
       _onLog(updateMessage!, 'error');
@@ -1145,7 +1168,7 @@ class AppProvider with ChangeNotifier {
             final hash = index == 0
                 ? app.sha256 ?? source.sha256
                 : source.sha256;
-            if (!await _downloadApk(Uri.parse(source.url), file) ||
+            if (!await _downloadFile(Uri.parse(source.url), file) ||
                 !await _validateDownloadedApk(file, hash)) {
               continue installBatch;
             }
@@ -1197,7 +1220,7 @@ class AppProvider with ChangeNotifier {
         }
       }
     } catch (e) {
-      _onLog("Installation failed: $e", 'error');
+      _logInstallFailure(e);
     } finally {
       _setBusy(false);
     }
@@ -1271,11 +1294,18 @@ class AppProvider with ChangeNotifier {
         _onLog("Failed install: $output", 'error');
       }
     } catch (e) {
-      _onLog("Failed install: $e", 'error');
+      _logInstallFailure(e);
     } finally {
       _setBusy(false);
     }
     return false;
+  }
+
+  void _logInstallFailure(Object error) {
+    final reason = error is PlatformException
+        ? [error.message ?? error.code, ?error.details].join(' ')
+        : error.toString();
+    _onLog('Installation failed: $reason', 'error');
   }
 
   Future<void> _applyNetflixFixesIfNeeded(

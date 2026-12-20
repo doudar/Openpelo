@@ -10,14 +10,6 @@
         android:label="OpenPelo"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon">
-        <provider
-            android:name=".InstallFileProvider"
-            android:authorities="${applicationId}.packages"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/package_paths"/>
-        </provider>
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -105,6 +105,7 @@ class DesktopUpdate {
   Future<File> download(
     Future<bool> Function(Uri, File) downloadFile, {
     Future<Directory> Function()? createDirectory,
+    Future<void> Function(File)? validatePackage,
   }) async {
     final directory =
         await (createDirectory?.call() ??
@@ -117,6 +118,7 @@ class DesktopUpdate {
       if (!await matches(file)) {
         throw const FormatException('The download failed its integrity check.');
       }
+      await validatePackage?.call(file);
       return file;
     } catch (_) {
       await directory.delete(recursive: true);

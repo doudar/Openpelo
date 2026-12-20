@@ -111,7 +111,7 @@ void main() {
       adbService: adb,
       localPackages: _Staging(),
       catalogService: CatalogService(probeService: probe),
-      downloadApk: (uri, file) async {
+      downloadFile: (uri, file, {onBytes}) async {
         final arm = uri.path == '/arm.apk';
         probe.manifests[file.path] = ApkMetadata(
           packageId: package,

@@ -30,6 +30,27 @@ class LocalPackages {
     return root.createTemp('apk-');
   }
 
+  Future<void> checkUpdateSigner(File file) async {
+    final compatible = await _channel.invokeMethod<bool>(
+      'checkUpdateSigner',
+      file.path,
+    );
+    if (compatible == false) {
+      throw PlatformException(
+        code: 'signing_conflict',
+        message:
+            'This update uses a different signing key. Android requires a fresh install. '
+            'Uninstalling OpenPelo clears its local data.',
+      );
+    }
+    if (compatible == null) {
+      throw PlatformException(
+        code: 'install',
+        message: 'Android could not check the update signing key.',
+      );
+    }
+  }
+
   Future<bool> installStaged(File file) async =>
       await _channel.invokeMethod<bool>('install', file.path) ?? false;
 
