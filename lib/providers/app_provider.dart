@@ -1866,7 +1866,7 @@ class AppProvider with ChangeNotifier {
       }
       _onLog(
         "Uploaded $success of ${files.length} files from $name to $remoteRoot"
-        "${failedFolders > 0 ? ' ($failedFolders folders not created)' : ''}",
+        "${failedFolders > 0 ? ' ($failedFolders folder${failedFolders == 1 ? '' : 's'} not created)' : ''}",
         success == files.length && failedFolders == 0 ? 'info' : 'error',
       );
       return FolderUploadResult(
