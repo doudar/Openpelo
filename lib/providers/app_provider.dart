@@ -1835,6 +1835,7 @@ class AppProvider with ChangeNotifier {
           ok: false,
         );
       }
+      var failedFolders = 0;
       for (final directory in directories) {
         final remote = remotePathForLocalEntry(
           localRoot,
@@ -1842,6 +1843,7 @@ class AppProvider with ChangeNotifier {
           remoteRoot,
         );
         if (!await _adbService.makeDirectory(deviceSerial, remote)) {
+          failedFolders++;
           _onLog("Failed to create folder $remote", 'error');
         }
       }
@@ -1863,13 +1865,15 @@ class AppProvider with ChangeNotifier {
         }
       }
       _onLog(
-        "Uploaded $success of ${files.length} files from $name to $remoteRoot",
-        success == files.length ? 'info' : 'error',
+        "Uploaded $success of ${files.length} files from $name to $remoteRoot"
+        "${failedFolders > 0 ? ' ($failedFolders folders not created)' : ''}",
+        success == files.length && failedFolders == 0 ? 'info' : 'error',
       );
       return FolderUploadResult(
         name: name,
         uploaded: success,
         total: files.length,
+        failedFolders: failedFolders,
         ok: true,
       );
     } finally {
@@ -1993,6 +1997,7 @@ class FolderUploadResult {
     required this.uploaded,
     required this.total,
     required this.ok,
+    this.failedFolders = 0,
   });
 
   /// Name of the uploaded folder.
@@ -2001,6 +2006,9 @@ class FolderUploadResult {
   /// Files pushed successfully, out of [total] found in the folder.
   final int uploaded;
   final int total;
+
+  /// Subfolders that could not be created on the device.
+  final int failedFolders;
 
   /// False when the folder could not be read or created on the device.
   final bool ok;

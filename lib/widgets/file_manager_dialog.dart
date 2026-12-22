@@ -204,10 +204,13 @@ class _FileManagerDialogState extends State<FileManagerDialog> {
         "Could not upload folder ${result.name}. See the log for details.",
         isError: true,
       );
-    } else if (failed > 0) {
+    } else if (failed > 0 || result.failedFolders > 0) {
+      final folders = result.failedFolders;
       _setStatus(
         "Uploaded ${result.uploaded} of ${result.total} files from "
-        "${result.name}. See the log for details.",
+        "${result.name}."
+        "${folders > 0 ? ' Could not create $folders folder${folders == 1 ? '' : 's'}.' : ''}"
+        " See the log for details.",
         isError: true,
       );
     } else {
