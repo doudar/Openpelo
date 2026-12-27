@@ -17,6 +17,13 @@
       "package_id": "com.spop.poverlay",
       "description": "Sends bike data via BLE and provides a data metrics overlay"
     },
+    "Gregario": {
+      "category": "Fitness",
+      "url": "https://api.github.com/repos/madooroy/Gregario/releases/latest",
+      "asset_name": "Gregario.apk",
+      "package_id": "com.madooroy.gregario",
+      "description": "Structured intervals.icu workouts in a floating panel on a Peloton Bike+ or any bike with a SmartSpin2k. ERG targets, knob override, .fit upload.\nNeeds Grupetto on a Peloton, or a SmartSpin2k on other bikes."
+    },
     "AfferFree": {
       "category": "Fitness",
       "recommendation_id": "afferfree",
