@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 import 'providers/app_provider.dart';
-import 'screens/home_screen.dart';
+import 'screens/app_entry_gate.dart';
 import 'theme/app_theme.dart';
 
 void main() async {
@@ -44,7 +44,7 @@ class MyApp extends StatelessWidget {
       title: 'OpenPelo',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: const HomeScreen(),
+      home: const AppEntryGate(),
     );
   }
 }

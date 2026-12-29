@@ -60,6 +60,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/buy_me_a_coffee.png
+    - assets/wizard/
     - apps_config.json
     - usb_debug_steps.json
     - wireless_adb_steps.json

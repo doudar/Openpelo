@@ -1,0 +1,600 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:openpelo/models/apk_metadata.dart';
+import 'package:openpelo/models/app_model.dart';
+import 'package:openpelo/models/device_model.dart';
+import 'package:openpelo/models/installed_app_model.dart';
+import 'package:openpelo/providers/app_provider.dart';
+import 'package:openpelo/services/adb_service.dart';
+import 'package:openpelo/services/apk_probe_service.dart';
+import 'package:openpelo/services/catalog_service.dart';
+import 'package:openpelo/services/local_packages.dart';
+import 'package:openpelo/theme/app_theme.dart';
+import 'package:openpelo/widgets/wizard/wizard_step_install_finish.dart';
+
+const _validZipHeader = <int>[0x50, 0x4b, 0x03, 0x04, 0x00, 0x00];
+final _validZipSha256 = sha256.convert(_validZipHeader).toString();
+
+class _TempStaging extends LocalPackages {
+  @override
+  Future<Directory> stagingDirectory() => Directory.systemTemp.createTemp();
+}
+
+class _Step4Probe extends ApkProbeService {
+  final Map<String, ApkMetadata> byFilename = {};
+
+  @override
+  Future<ApkMetadata> inspectFile(File file, {bool allowSplits = false}) async {
+    final name = file.uri.pathSegments.last;
+    if (byFilename.containsKey(name)) return byFilename[name]!;
+    return ApkMetadata(
+      minSdk: 24,
+      nativeAbis: const [],
+      packageId: name.replaceAll('.apk', ''),
+      versionCode: 10,
+    );
+  }
+}
+
+class _Step4Adb extends AdbService {
+  _Step4Adb() : super(onLog: (_, _) {});
+
+  final installed = <String>{};
+  final failPackages = <String>{};
+  String defaultLauncher = 'com.onepeloton.Launcher/.MainActivity';
+  List<Map<String, String>> launchers = [
+    {
+      'package': 'com.onepeloton.Launcher',
+      'component': 'com.onepeloton.Launcher/.MainActivity',
+      'label': 'Peloton',
+    },
+    {
+      'package': 'app.lawnchair',
+      'component': 'app.lawnchair/.LawnchairLauncher',
+      'label': 'Lawnchair',
+    },
+  ];
+
+  @override
+  bool get supportsSplitInstalls => true;
+
+  @override
+  Future<List<InstalledAppModel>> catalogInstalledApps(String serial) async => [
+    const InstalledAppModel(
+      packageName: 'android',
+      label: 'Android',
+      isSystemApp: true,
+    ),
+    for (final pkg in installed)
+      InstalledAppModel(packageName: pkg, label: pkg, isSystemApp: false),
+  ];
+
+  @override
+  Future<String> installApk(String serial, String apkPath) async {
+    final base = apkPath
+        .split(Platform.pathSeparator)
+        .last
+        .replaceAll('.apk', '');
+    if (failPackages.contains(base)) {
+      return 'Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]';
+    }
+    installed.add(base);
+    return 'Success';
+  }
+
+  @override
+  Future<String> installSplitApks(String serial, List<String> apkPaths) async {
+    installed.add('com.example.splitapp');
+    return 'Success';
+  }
+
+  @override
+  Future<List<Map<String, String>>> getInstalledLaunchers(
+    String serial,
+  ) async => launchers;
+
+  @override
+  Future<String?> getDefaultLauncherComponent(String serial) async =>
+      defaultLauncher;
+
+  @override
+  Future<bool> setDefaultLauncher(String serial, String component) async {
+    defaultLauncher = component;
+    return true;
+  }
+}
+
+DeviceModel _usbBike() => DeviceModel(
+  serial: 'USB_BIKE',
+  status: 'device',
+  transport: 'usb',
+  name: 'Peloton Bike+',
+  manufacturer: 'Peloton',
+  hardwareSerial: 'HW_BIKE',
+  apiLevel: 30,
+  supportedAbis: const ['arm64-v8a'],
+);
+
+AppModel _testApp(
+  String name,
+  String pkg, {
+  String category = 'Fitness',
+  String? recommendationId,
+  String? resolvedUrl,
+}) => AppModel(
+  name: name,
+  description: '',
+  url: resolvedUrl ?? 'https://example.org/$pkg.apk',
+  assetName: '$pkg.apk',
+  packageId: pkg,
+  category: category,
+  recommendationId: recommendationId,
+  resolvedDownloadUrl: resolvedUrl,
+  metadata: ApkMetadata(
+    minSdk: 24,
+    nativeAbis: const [],
+    packageId: pkg,
+    versionCode: 10,
+  ),
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets(
+    'app #1 failure isolates exception and shows Retry while apps #2 and #3 install cleanly',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var failFirstDownload = true;
+      final adb = _Step4Adb();
+      final probe = _Step4Probe();
+      final provider = AppProvider(
+        adbService: adb,
+        localPackages: _TempStaging(),
+        catalogService: CatalogService(probeService: probe),
+        downloadFileWithProgress: (url, file, {onProgress}) async {
+          if (url.path.contains('org.afferfree') && failFirstDownload) {
+            throw const SocketException('Simulated network drop on app 1');
+          }
+          onProgress?.call(500, 1000);
+          await file.writeAsBytes(_validZipHeader);
+          onProgress?.call(1000, 1000);
+          return true;
+        },
+      );
+      addTearDown(provider.dispose);
+
+      final bike = _usbBike();
+      provider.devices = [bike];
+      provider.selectedDevice = bike;
+
+      final app1 = _testApp(
+        'AfferFree',
+        'org.afferfree',
+        recommendationId: 'afferfree',
+        resolvedUrl: 'https://example.org/org.afferfree.apk',
+      );
+      final app2 = _testApp(
+        'Grupetto',
+        'com.spop.poverlay',
+        recommendationId: 'grupetto',
+        resolvedUrl: 'https://example.org/com.spop.poverlay.apk',
+      );
+      final app3 = _testApp(
+        'Lawnchair Launcher',
+        'app.lawnchair',
+        category: 'Launchers',
+        recommendationId: 'lawnchair',
+        resolvedUrl: 'https://example.org/app.lawnchair.apk',
+      );
+
+      final session = WizardInstallSession(
+        deviceScopeKey: bike.identityKey!,
+        queuedApps: [app1, app2, app3],
+        preExistingInstalledPackages: const {},
+        catalogLauncherPackages: const {'app.lawnchair'},
+      );
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: provider,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Scaffold(
+              body: WizardStepInstallFinish(
+                session: session,
+                onBackToChooseApps: () {},
+                onDone: () {},
+                onSessionChanged: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> pumpUntilBatchCompletes() async {
+        await tester.pump();
+        for (var i = 0; i < 100 && session.isBatchRunning; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await pumpUntilBatchCompletes();
+
+      // App 1 failed with isolated exception, while Apps 2 & 3 succeeded!
+      expect(session.installedCount, 2);
+      expect(
+        session.progressByAppName['AfferFree']?.stage,
+        WizardAppStage.failed,
+      );
+      expect(
+        find.textContaining('Simulated network drop on app 1'),
+        findsOneWidget,
+      );
+      expect(find.text('Installed'), findsNWidgets(2));
+      expect(find.text('Retry'), findsOneWidget);
+
+      // Retry app 1 and verify it succeeds
+      failFirstDownload = false;
+      await tester.tap(find.text('Retry'));
+      await pumpUntilBatchCompletes();
+
+      expect(session.installedCount, 3);
+      expect(find.text('Installed'), findsNWidgets(3));
+      expect(find.text('Retry'), findsNothing);
+    },
+  );
+
+  test(
+    'split-APK download reports byte-accurate aggregate percentage and graceful MB fallback',
+    () async {
+      final adb = _Step4Adb();
+      final probe = _Step4Probe()
+        ..byFilename['split-base.apk'] = ApkMetadata(
+          minSdk: 24,
+          nativeAbis: const [],
+          packageId: 'com.example.splitapp',
+          versionCode: 5,
+        )
+        ..byFilename['split-1.apk'] = ApkMetadata(
+          minSdk: 24,
+          nativeAbis: const ['arm64-v8a'],
+          packageId: 'com.example.splitapp',
+          splitName: 'config.arm64_v8a',
+          versionCode: 5,
+        );
+
+      var omitTotalBytes = false;
+      final provider = AppProvider(
+        adbService: adb,
+        localPackages: _TempStaging(),
+        catalogService: CatalogService(probeService: probe),
+        downloadFileWithProgress: (url, file, {onProgress}) async {
+          if (omitTotalBytes) {
+            onProgress?.call(
+              1572864,
+              null,
+            ); // 1.5 MB with unknown Content-Length
+          } else {
+            onProgress?.call(500, 1000);
+            onProgress?.call(1000, 1000);
+          }
+          await file.writeAsBytes(_validZipHeader);
+          return true;
+        },
+      );
+      addTearDown(provider.dispose);
+
+      final bike = _usbBike();
+      provider.devices = [bike];
+      provider.selectedDevice = bike;
+
+      final splitApp = AppModel(
+        name: 'SplitStreaming',
+        description: '',
+        url: 'https://example.org/base.apk',
+        assetName: 'split-base.apk',
+        packageId: 'com.example.splitapp',
+        sha256: _validZipSha256,
+        resolvedDownloadUrl: 'https://example.org/base.apk',
+        splits: {
+          'config.arm64_v8a': CatalogDownload(
+            'https://example.org/arm64.apk',
+            sha256: _validZipSha256,
+          ),
+        },
+        metadata: ApkMetadata(
+          minSdk: 24,
+          nativeAbis: const ['arm64-v8a'],
+          packageId: 'com.example.splitapp',
+          versionCode: 5,
+        ),
+      );
+
+      final seenPercents = <int?>[];
+      await provider.runWizardInstallBatch(
+        [splitApp],
+        onConfirmReinstall: (_) async => false,
+        onProgress: (_, progress) {
+          if (progress.stage == WizardAppStage.downloading &&
+              progress.downloadPercent != null) {
+            seenPercents.add(progress.downloadPercent);
+          }
+        },
+      );
+
+      // 2 parts: part 0 (50% -> 25%, 100% -> 50%), part 1 (50% -> 75%, 100% -> 100%)
+      expect(seenPercents, [25, 50, 75, 100]);
+
+      // Unknown Content-Length emits null downloadPercent + receivedBytes > 0
+      omitTotalBytes = true;
+      final unknownEvents = <WizardAppProgress>[];
+      await provider.runWizardInstallBatch(
+        [splitApp],
+        onConfirmReinstall: (_) async => false,
+        onProgress: (_, progress) {
+          if (progress.stage == WizardAppStage.downloading &&
+              progress.receivedBytes > 0) {
+            unknownEvents.add(progress);
+          }
+        },
+      );
+      expect(unknownEvents, isNotEmpty);
+      expect(unknownEvents.every((e) => e.downloadPercent == null), isTrue);
+      expect(unknownEvents.first.receivedBytes, 1572864);
+    },
+  );
+
+  testWidgets(
+    'disconnect mid-batch pauses remaining items with reconnect prompt and completes after reconnect + Retry',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final adb = _Step4Adb();
+      final probe = _Step4Probe();
+      var dropDuringFirst = true;
+      late AppProvider provider;
+      provider = AppProvider(
+        adbService: adb,
+        localPackages: _TempStaging(),
+        catalogService: CatalogService(probeService: probe),
+        downloadFileWithProgress: (url, file, {onProgress}) async {
+          if (dropDuringFirst && url.path.contains('app1')) {
+            // Simulate USB unplug mid-download
+            provider.devices = [];
+            provider.selectedDevice = null;
+            provider.notifyListeners();
+            return false;
+          }
+          await file.writeAsBytes(_validZipHeader);
+          return true;
+        },
+      );
+      addTearDown(provider.dispose);
+
+      final bike = _usbBike();
+      provider.devices = [bike];
+      provider.selectedDevice = bike;
+
+      final app1 = _testApp(
+        'App One',
+        'com.example.app1',
+        resolvedUrl: 'https://example.org/app1.apk',
+      );
+      final app2 = _testApp(
+        'App Two',
+        'com.example.app2',
+        resolvedUrl: 'https://example.org/app2.apk',
+      );
+
+      final session = WizardInstallSession(
+        deviceScopeKey: bike.identityKey!,
+        queuedApps: [app1, app2],
+        preExistingInstalledPackages: const {},
+        catalogLauncherPackages: const {},
+      );
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: provider,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Scaffold(
+              body: WizardStepInstallFinish(
+                session: session,
+                onBackToChooseApps: () {},
+                onDone: () {},
+                onSessionChanged: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> pumpUntilBatchCompletes() async {
+        await tester.pump();
+        for (var i = 0; i < 100 && session.isBatchRunning; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await pumpUntilBatchCompletes();
+
+      // App 1 reports disconnected, App 2 paused, reconnect banner displayed, Retry disabled while disconnected
+      expect(
+        find.textContaining('Tablet disconnected. Reconnect your Peloton'),
+        findsOneWidget,
+      );
+      expect(find.text('Paused — tablet disconnected.'), findsOneWidget);
+      final retryAllBtn = find.widgetWithText(FilledButton, 'Retry Failed (2)');
+      expect(retryAllBtn, findsOneWidget);
+      expect(tester.widget<FilledButton>(retryAllBtn).onPressed, isNull);
+
+      // Reconnect tablet -> Retry unlocks and installs both apps
+      dropDuringFirst = false;
+      provider.devices = [bike];
+      provider.selectedDevice = bike;
+      provider.notifyListeners();
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<FilledButton>(retryAllBtn).onPressed, isNotNull);
+      await tester.tap(retryAllBtn);
+      await pumpUntilBatchCompletes();
+
+      expect(session.installedCount, 2);
+      expect(find.text('Installed'), findsNWidgets(2));
+    },
+  );
+
+  testWidgets(
+    'mid-finish catalog reload (Wi-Fi ADB transition) keeps Set Default Home Screen, Wi-Fi card, and Next Steps intact',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 950);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final adb = _Step4Adb();
+      final provider = _WifiTransitionProvider(adbService: adb);
+      addTearDown(provider.dispose);
+
+      final usbBike = _usbBike();
+      provider.devices = [usbBike];
+      provider.selectedDevice = usbBike;
+
+      final session = WizardInstallSession(
+        deviceScopeKey: usbBike.identityKey!,
+        queuedApps: const [],
+        preExistingInstalledPackages: const {
+          'app.lawnchair',
+          'com.spop.poverlay',
+          'com.google.android.tts',
+          'org.afferfree',
+        },
+        catalogLauncherPackages: const {'app.lawnchair'},
+        initialLaunchers: adb.launchers,
+      );
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: provider,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Scaffold(
+              body: WizardStepInstallFinish(
+                session: session,
+                onBackToChooseApps: () {},
+                onDone: () {},
+                onSessionChanged: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify all 3 Phase 4B cards are rendered
+      expect(find.text('Set Lawnchair as Default Home Screen'), findsOneWidget);
+      expect(find.text('Enable Wi-Fi ADB over USB'), findsOneWidget);
+      expect(find.text('Next Steps on Your Peloton'), findsOneWidget);
+      expect(
+        find.textContaining('Lawnchair Landscape Rotation'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Grupetto & SmartSpin2k Pairing'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Google Text-to-Speech Voice'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('AfferFree First-Run Startup'),
+        findsOneWidget,
+      );
+
+      // Click Enable Wi-Fi ADB over USB -> simulates switching selectedDevice to Wi-Fi
+      // AND emptying provider.availableApps as _loadApps() starts!
+      await tester.tap(find.text('Enable Wi-Fi ADB over USB'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(provider.availableApps, isEmpty);
+      expect(provider.isCheckingCatalog, isTrue);
+
+      // All 3 finish cards stay visible and intact even while availableApps is empty!
+      expect(find.text('Set Lawnchair as Default Home Screen'), findsOneWidget);
+      expect(
+        find.text('Already Connected via Wi-Fi ADB (192.168.1.88)'),
+        findsOneWidget,
+      );
+      expect(find.text('Next Steps on Your Peloton'), findsOneWidget);
+
+      // Finish catalog reload and test one-click Set Default Home Screen
+      provider.isCheckingCatalog = false;
+      provider.notifyListeners();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Set Lawnchair as Default Home Screen'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Lawnchair is set as your Default Home Screen.'),
+        findsOneWidget,
+      );
+    },
+  );
+}
+
+class _WifiTransitionProvider extends AppProvider {
+  _WifiTransitionProvider({super.adbService});
+
+  @override
+  Future<Map<String, bool>> enableDeveloperSettings({
+    required String serial,
+    bool wirelessDebugging = false,
+    bool stayAwake = false,
+  }) async => {'Wireless Debugging': true};
+
+  @override
+  Future<String?> enableWirelessViaUsb(String serial) async {
+    final wifiBike = DeviceModel(
+      serial: '192.168.1.88:5555',
+      status: 'device',
+      transport: 'wifi',
+      ip: '192.168.1.88',
+      port: '5555',
+      name: 'Peloton Bike+',
+      manufacturer: 'Peloton',
+      hardwareSerial: 'HW_BIKE',
+      apiLevel: 30,
+      supportedAbis: const ['arm64-v8a'],
+    );
+    devices = [wifiBike];
+    selectedDevice = wifiBike;
+    // Simulate _loadApps() emptying availableApps during catalog re-verification
+    availableApps = {};
+    isCheckingCatalog = true;
+    notifyListeners();
+    return '192.168.1.88';
+  }
+}

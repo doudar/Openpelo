@@ -79,6 +79,7 @@ UsbDiagnostics evaluateUsbDiagnostics({
   required List<WindowsUsbDevice>? windowsDevices,
   String? usbOnlySerial,
   bool unverifiedUsbTransport = false,
+  bool matchSinglePhysicalUsb = false,
 }) {
   String? normalizedSerial(String? serial) =>
       serial == null || serial.isEmpty || serial.toLowerCase() == 'unknown'
@@ -89,7 +90,7 @@ UsbDiagnostics evaluateUsbDiagnostics({
     if (target?.transport == 'usb') normalizedSerial(target?.serial),
   }..remove(null);
   // Without a selected target, only an explicitly named and unique Peloton USB
-  // device can establish identity. A generic Android USB entry proves nothing.
+  // device can establish identity unless matchSinglePhysicalUsb is enabled.
   final hostMatches = windowsDevices?.where((device) {
     return target == null
         ? device.isPeloton
@@ -97,13 +98,33 @@ UsbDiagnostics evaluateUsbDiagnostics({
   }).toList();
   final hostDevice = hostMatches?.length == 1 ? hostMatches!.single : null;
   final hostSerial = normalizedSerial(hostDevice?.serial);
-  final matches = adbEntries?.where((entry) {
+  var matches = adbEntries?.where((entry) {
     final serial = normalizedSerial(entry.serial);
     final hostMatch = hostSerial != null && serial == hostSerial;
     final physical =
         entry.hasUsbPath || entry.serial == usbOnlySerial || hostMatch;
     return physical && (identities.contains(serial) || hostMatch);
   }).toList();
+  if ((matches == null || matches.isEmpty) &&
+      matchSinglePhysicalUsb &&
+      target == null &&
+      hostDevice == null &&
+      (windowsDevices == null || !windowsDevices.any((d) => d.isPeloton))) {
+    bool isPhysicalEntry(UsbAdbEntry entry) {
+      if (entry.hasUsbPath || entry.serial == usbOnlySerial) return true;
+      final serial = normalizedSerial(entry.serial);
+      return serial != null &&
+          (windowsDevices?.any(
+                (device) => normalizedSerial(device.serial) == serial,
+              ) ??
+              false);
+    }
+
+    final physicalEntries = adbEntries?.where(isPhysicalEntry).toList();
+    if (physicalEntries?.length == 1) {
+      matches = physicalEntries;
+    }
+  }
   final match = matches?.length == 1 ? matches!.single : null;
   final usb = hostDevice != null || match != null
       ? UsbDetection.confirmed
@@ -136,7 +157,10 @@ class UsbDiagnosticsService {
 
   final AdbService _adb;
 
-  Future<UsbDiagnostics> inspect(DeviceModel? target) async {
+  Future<UsbDiagnostics> inspect(
+    DeviceModel? target, {
+    bool matchSinglePhysicalUsb = false,
+  }) async {
     final hostCheck = _readWindowsUsbDevices();
     List<UsbAdbEntry>? entries;
     String? usbSerial;
@@ -179,6 +203,7 @@ class UsbDiagnosticsService {
       windowsDevices: await hostCheck,
       usbOnlySerial: usbSerial,
       unverifiedUsbTransport: unverifiedUsbTransport,
+      matchSinglePhysicalUsb: matchSinglePhysicalUsb,
     );
   }
 

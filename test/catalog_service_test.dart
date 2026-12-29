@@ -205,6 +205,31 @@ void main() {
   });
 
   test(
+    'variantGroup prefers highest recommendationPriority regardless of JSON order',
+    () {
+      AppModel variant(String name, int priority) => AppModel(
+        name: name,
+        description: '',
+        url: source.url,
+        variantGroup: 'firefox',
+        recommendationId: 'firefox',
+        recommendationPriority: priority,
+      ).withProbe(ApkMetadata(minSdk: 21, nativeAbis: []), source.url);
+
+      final snapshot = CatalogSnapshot({
+        'Firefox ESR': variant('Firefox ESR', 0),
+        'Firefox ARM32': variant('Firefox ARM32', 1),
+        'Firefox': variant('Firefox', 2),
+      }, {});
+
+      expect(
+        snapshot.forDevice(target(30, ['arm64-v8a', 'armeabi-v7a'])).keys,
+        ['Firefox'],
+      );
+    },
+  );
+
+  test(
     'persists probes and avoids network checks until daily expiry',
     () async {
       var now = DateTime.utc(2026, 9, 17);

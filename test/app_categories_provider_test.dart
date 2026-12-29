@@ -31,14 +31,16 @@ void main() {
       provider.availableApps = apps;
       expect(apps.values.every((app) => app.category != 'Other'), isTrue);
       expect(provider.recommendedApps.map((app) => app.name), [
+        'Lawnchair Launcher',
         'SmartSpin2k',
         'Grupetto',
         'AfferFree',
-        'MaterialFiles',
-        'Lawnchair Launcher',
-        'Aurora Store',
-        'Moonlight Streaming',
         'Google Text-to-Speech',
+        'OpenPelo',
+        'Aurora Store',
+        'Firefox',
+        'MaterialFiles',
+        'Moonlight Streaming',
       ]);
       provider.setAppCategory('App stores');
       expect(provider.visibleApps.map((app) => app.name), contains('OpenPelo'));

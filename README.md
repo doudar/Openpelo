@@ -100,7 +100,8 @@ Choose **Connected device** to manage another device from the host phone.
    from **Target Device**. The status banner and **ADB Messages** show connection
    progress.
 
-Choose **Setup guide** on the home screen for the walkthrough. Menu locations
+Choose **Guided Setup** on the home screen (or top bar) for the step-by-step
+visual setup wizard. Menu locations
 depend on the model and firmware. If debugging is missing or no prompt appears,
 open **USB Help** on a computer and note the tablet model and OS build before
 troubleshooting. A firmware reset is not a routine connection step.
@@ -195,8 +196,9 @@ install button when the device has a newer build. **Uninstall** asks for
 confirmation before removing the app and its local data. System apps and
 OpenPelo itself in **This device** mode have no uninstall button.
 
-**Recommended** opens by default and includes SmartSpin2k, Grupetto, AfferFree,
-Material Files, Lawnchair, Aurora Store, Moonlight, and Google Text-to-Speech
+**Recommended** opens by default and includes Lawnchair, SmartSpin2k, Grupetto,
+AfferFree, Google Text-to-Speech, OpenPelo, Aurora Store, Firefox,
+Material Files, and Moonlight
 when compatible and available.
 **Install all recommended** becomes **Install remaining** when some are already
 installed or queued. It skips those apps. OpenPelo recommends the preferred

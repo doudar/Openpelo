@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openpelo/models/app_model.dart';
+import 'package:openpelo/services/app_categories.dart';
 import 'package:openpelo/services/release_asset_selector.dart';
 
 void main() {
@@ -25,6 +26,20 @@ void main() {
       }
       app.validateSplitSources();
     }
+  });
+
+  test('catalog recommendation_id values match recommendedAppIds 1-to-1', () {
+    final catalogRecommendationIds = {
+      for (final entry in catalog.entries)
+        ?AppModel.fromJson(entry.key, entry.value).recommendationId,
+    };
+    expect(catalogRecommendationIds, recommendedAppIds.toSet());
+    final bikeStudio = AppModel.fromJson('Bike Studio', catalog['Bike Studio']);
+    expect(bikeStudio.category, 'Launchers');
+    expect(bikeStudio.recommendationId, isNull);
+    final openRide = AppModel.fromJson('OpenRide', catalog['OpenRide']);
+    expect(openRide.category, 'Fitness');
+    expect(openRide.recommendationId, isNull);
   });
 
   test('streaming apps use pinned mobile releases with both ARM builds', () {

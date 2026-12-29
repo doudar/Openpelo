@@ -8,15 +8,16 @@ import '../widgets/log_panel.dart';
 import '../widgets/mcp_server_dialog.dart';
 import '../widgets/app_list_widget.dart';
 import '../widgets/file_manager_dialog.dart';
-import '../widgets/guide_dialog.dart';
 import '../widgets/usb_help_dialog.dart';
 import '../widgets/installed_app_manager_dialog.dart';
 import '../widgets/peloton_uninstaller_dialog.dart';
 import '../widgets/recessed_pane.dart';
+import '../widgets/reinstall_confirm_dialog.dart';
 import '../widgets/screen_mirror_dialog.dart';
 import '../widgets/device_capabilities_tile.dart';
 import '../widgets/coffee_link.dart';
 import '../theme/app_theme.dart';
+import 'guided_setup_wizard_screen.dart';
 import 'wireless_connect_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -82,6 +83,64 @@ class _HomeScreenState extends State<HomeScreen> {
                   : const SizedBox.shrink(),
             ),
           const CoffeeLink(),
+          if (!provider.usingLocalDevice)
+            if (MediaQuery.sizeOf(context).width >= 560)
+              Tooltip(
+                message: 'Open Guided Peloton Setup',
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 8,
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8.0),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const GuidedSetupWizardScreen(),
+                      ),
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: colorScheme.onPrimary.withValues(alpha: 0.14),
+                        border: Border.all(
+                          color: colorScheme.onPrimary.withValues(alpha: 0.36),
+                        ),
+                        borderRadius: BorderRadius.circular(8.0),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.auto_fix_high_outlined,
+                            size: 18,
+                            color: colorScheme.onPrimary,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Guided Setup',
+                            style: TextStyle(
+                              color: colorScheme.onPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else
+              IconButton(
+                tooltip: 'Open Guided Peloton Setup',
+                icon: const Icon(Icons.auto_fix_high_outlined),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const GuidedSetupWizardScreen(),
+                  ),
+                ),
+              ),
           PopupMenuButton<String>(
             tooltip: 'Open tools menu',
             onSelected: (value) async {
@@ -503,21 +562,13 @@ class _DeviceRail extends StatelessWidget {
             runSpacing: 8,
             children: [
               OutlinedButton.icon(
-                onPressed: () async {
-                  final steps = await provider.loadGuide(
-                    'usb_debug_steps.json',
-                  );
-                  if (!context.mounted) return;
-                  showDialog(
-                    context: context,
-                    builder: (_) => GuideDialog(
-                      title: 'Developer Mode Guide',
-                      steps: steps,
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.help_outline, size: 18),
-                label: const Text('Setup guide'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const GuidedSetupWizardScreen(),
+                  ),
+                ),
+                icon: const Icon(Icons.auto_fix_high_outlined, size: 18),
+                label: const Text('Guided Setup'),
               ),
               if (Platform.isAndroid)
                 OutlinedButton.icon(
@@ -625,7 +676,8 @@ class _CatalogAndLog extends StatelessWidget {
     final canInstall = provider.catalogDevice != null && !provider.isBusy;
     final appList = RecessedPane(
       child: AppListWidget(
-        onConfirmReinstall: (appName) => _showReinstallDialog(context, appName),
+        onConfirmReinstall: (appName) =>
+            showReinstallConfirmDialog(context, appName),
       ),
     );
 
@@ -682,7 +734,8 @@ class _CatalogAndLog extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: canInstall
                     ? () => provider.installLocalApk(
-                        (appName) => _showReinstallDialog(context, appName),
+                        (appName) =>
+                            showReinstallConfirmDialog(context, appName),
                       )
                     : null,
                 icon: const Icon(Icons.folder_open_outlined, size: 18),
@@ -851,36 +904,6 @@ class _SectionHeader extends StatelessWidget {
       ],
     );
   }
-}
-
-Future<bool> _showReinstallDialog(BuildContext context, String appName) async {
-  if (!context.mounted) return false;
-  final colorScheme = Theme.of(context).colorScheme;
-  return await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Signature Mismatch'),
-          scrollable: true,
-          content: Text(
-            'An installed app shares the package ID of $appName but has a different signature. '
-            'It may be a different app or fork.\n\n'
-            'Choose Cancel to keep your data and look for an update from the original source. '
-            'Uninstall & Reinstall deletes the installed app and its local data, even if the new installation fails.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: TextButton.styleFrom(foregroundColor: colorScheme.error),
-              child: const Text('Uninstall & Reinstall'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
 }
 
 void _showRotateScreenDialog(BuildContext context, AppProvider provider) async {

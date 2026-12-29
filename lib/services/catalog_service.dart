@@ -13,17 +13,32 @@ class CatalogSnapshot {
     final api = device.apiLevel;
     if (api == null) return {};
     final abis = device.installAbis;
+    final compatible = [
+      for (final entry in verifiedApps.entries)
+        if (entry.value.metadata!.supportsDevice(api, abis)) entry,
+    ];
     // Only explicitly grouped variants are exclusive. QZ builds, for
     // example, share a package but serve different pieces of equipment.
-    final groups = <String>{};
-    return Map.fromEntries(
-      verifiedApps.entries.where((entry) {
-        final app = entry.value;
-        if (!app.metadata!.supportsDevice(api, abis)) return false;
-        final group = app.variantGroup;
-        return group == null || groups.add(group);
-      }),
-    );
+    // Within a variantGroup, pick the highest recommendationPriority,
+    // breaking ties by catalog insertion order.
+    final groupWinners = <String, String>{};
+    final groupPriority = <String, int>{};
+    for (final entry in compatible) {
+      final group = entry.value.variantGroup;
+      if (group == null) continue;
+      final currentPriority = groupPriority[group];
+      if (currentPriority == null ||
+          entry.value.recommendationPriority > currentPriority) {
+        groupPriority[group] = entry.value.recommendationPriority;
+        groupWinners[group] = entry.key;
+      }
+    }
+    return {
+      for (final entry in compatible)
+        if (entry.value.variantGroup == null ||
+            groupWinners[entry.value.variantGroup] == entry.key)
+          entry.key: entry.value,
+    };
   }
 }
 

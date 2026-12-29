@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "assets": [
+    {
+      "file": "welcome_hero.webp",
+      "kind": "static_diagram",
+      "source": "vector_diagram",
+      "svg_source": "tool/wizard_assets/svg/welcome_hero.svg",
+      "description": "Welcome screen hero diagram"
+    },
+    {
+      "file": "peloton_ports_comparison.webp",
+      "kind": "static_diagram",
+      "source": "vector_diagram",
+      "svg_source": "tool/wizard_assets/svg/peloton_ports_comparison.svg",
+      "description": "Peloton Bike vs Bike+ USB data port and data-cable comparison"
+    },
+    {
+      "file": "step1_device_settings.webp",
+      "kind": "animated_capture",
+      "source": "placeholder",
+      "description": "Peloton top-right menu -> Device Settings"
+    },
+    {
+      "file": "step1_build_number.webp",
+      "kind": "animated_capture",
+      "source": "placeholder",
+      "description": "Device Settings -> About tablet -> tap Build number 7 times"
+    },
+    {
+      "file": "step1_usb_debugging.webp",
+      "kind": "animated_capture",
+      "source": "placeholder",
+      "description": "Developer options -> toggle USB debugging ON"
+    },
+    {
+      "file": "step2_authorize_prompt.webp",
+      "kind": "static_capture",
+      "source": "placeholder",
+      "description": "Android Allow USB debugging authorization prompt"
+    }
+  ]
+}

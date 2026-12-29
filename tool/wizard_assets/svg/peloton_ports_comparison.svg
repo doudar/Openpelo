@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="470" viewBox="0 0 980 470">
+  <rect x="0" y="0" width="980" height="470" rx="18" fill="#F7F8FA"/>
+
+  <!-- Left Panel: Original Peloton Bike -->
+  <g transform="translate(24, 22)">
+    <rect x="0" y="0" width="452" height="296" rx="14" fill="#FFFFFF" stroke="#D8DCE1" stroke-width="1.5"/>
+    <rect x="0" y="0" width="452" height="44" rx="14" fill="#45515D"/>
+    <rect x="0" y="30" width="452" height="14" fill="#45515D"/>
+    <text x="20" y="28" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">Peloton Bike (Original)</text>
+    <rect x="330" y="10" width="106" height="24" rx="12" fill="#FFFFFF" opacity="0.18"/>
+    <text x="383" y="26" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">Micro-USB</text>
+
+    <!-- Back of Original Bike Tablet Illustration -->
+    <rect x="76" y="68" width="300" height="156" rx="12" fill="#232A31" stroke="#59636E" stroke-width="2"/>
+    <rect x="192" y="116" width="68" height="48" rx="6" fill="#37414C"/>
+    <text x="226" y="106" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#B8C2CC">Back / Bottom Edge of Tablet</text>
+
+    <!-- Micro-USB Data Port Highlight -->
+    <circle cx="226" cy="212" r="20" fill="#188A5A" opacity="0.22"/>
+    <rect x="212" y="206" width="28" height="12" rx="3" fill="#188A5A" stroke="#FFFFFF" stroke-width="2"/>
+    <line x1="226" y1="226" x2="226" y2="250" stroke="#188A5A" stroke-width="2.5"/>
+
+    <!-- Micro-USB Connector Zoom Pill -->
+    <g transform="translate(36, 244)">
+      <rect x="0" y="0" width="380" height="38" rx="8" fill="#E8F5EE" stroke="#188A5A" stroke-width="1.2"/>
+      <!-- Trapezoid Micro-USB shape -->
+      <polygon points="22,13 44,13 48,25 18,25" fill="#188A5A"/>
+      <text x="62" y="24" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#145E3D">Plug Micro-USB data cable into tablet port</text>
+    </g>
+  </g>
+
+  <!-- Right Panel: Peloton Bike+ -->
+  <g transform="translate(504, 22)">
+    <rect x="0" y="0" width="452" height="296" rx="14" fill="#FFFFFF" stroke="#D8DCE1" stroke-width="1.5"/>
+    <rect x="0" y="0" width="452" height="44" rx="14" fill="#C51F45"/>
+    <rect x="0" y="30" width="452" height="14" fill="#C51F45"/>
+    <text x="20" y="28" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">Peloton Bike+</text>
+    <rect x="330" y="10" width="106" height="24" rx="12" fill="#FFFFFF" opacity="0.2"/>
+    <text x="383" y="26" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">USB-C Data</text>
+
+    <!-- Back of Bike+ Tablet Illustration -->
+    <rect x="76" y="68" width="300" height="156" rx="12" fill="#232A31" stroke="#59636E" stroke-width="2"/>
+    <text x="226" y="92" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#B8C2CC">Back of Touchscreen</text>
+
+    <!-- Center/Back USB-C DATA port (GREEN) -->
+    <circle cx="268" cy="144" r="22" fill="#188A5A" opacity="0.25"/>
+    <rect x="253" y="138" width="30" height="12" rx="6" fill="#188A5A" stroke="#FFFFFF" stroke-width="2"/>
+    <text x="268" y="126" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#7CE8B4">✓ USB-C DATA PORT</text>
+
+    <!-- Bottom Power USB-C port (RED X) -->
+    <rect x="150" y="208" width="30" height="12" rx="6" fill="#BA1A1A" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="165" y="198" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#FF8A80">✕ POWER PORT</text>
+
+    <!-- Callout Legend -->
+    <g transform="translate(16, 240)">
+      <rect x="0" y="0" width="420" height="44" rx="8" fill="#E8F5EE" stroke="#188A5A" stroke-width="1.2"/>
+      <text x="12" y="18" font-family="Segoe UI, Arial, sans-serif" font-size="11.8" font-weight="700" fill="#145E3D">✓ Use back-of-screen USB-C DATA port (leave power plugged in)</text>
+      <text x="12" y="35" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#BA1A1A">✕ Do not unplug or use the Bike+ power port for computer data</text>
+    </g>
+  </g>
+
+  <!-- Bottom Banner: Data Transfer Cable vs Charge-Only Cable -->
+  <g transform="translate(24, 336)">
+    <rect x="0" y="0" width="932" height="112" rx="14" fill="#FFF8EE" stroke="#C77700" stroke-width="1.6"/>
+    <rect x="18" y="18" width="44" height="44" rx="10" fill="#FFE0B8"/>
+    <text x="40" y="48" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="800" fill="#9E5B00">!</text>
+
+    <text x="78" y="36" font-family="Segoe UI, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#20252B">Important: Use a Data-Transfer USB Cable (Not Charge-Only)</text>
+    <text x="78" y="58" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#45515D">Charge-only cables carry power wires only and fail silently — your computer will never detect the Peloton.</text>
+
+    <!-- Good Cable Pill -->
+    <rect x="78" y="70" width="386" height="28" rx="7" fill="#E8F5EE" stroke="#188A5A" stroke-width="1"/>
+    <text x="94" y="89" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#145E3D">✓ Data + Charge Cable (4+ wires / phone sync cable)</text>
+
+    <!-- Bad Cable Pill -->
+    <rect x="480" y="70" width="432" height="28" rx="7" fill="#FDECEA" stroke="#BA1A1A" stroke-width="1"/>
+    <text x="496" y="89" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#BA1A1A">✕ Charge-Only Cable (bundled with lights, fans, or earbuds)</text>
+  </g>
+</svg>

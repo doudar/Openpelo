@@ -1,14 +1,85 @@
 import '../models/app_model.dart';
 
+/// Unified setup-priority order shared by the main screen's `Recommended`
+/// filter and Guided Setup Wizard Step 3.
 const recommendedAppIds = <String>[
+  'lawnchair',
   'smartspin2k',
   'grupetto',
   'afferfree',
-  'material-files',
-  'lawnchair',
-  'aurora-store',
-  'moonlight',
   'google-tts',
+  'openpelo',
+  'aurora-store',
+  'firefox',
+  'material-files',
+  'moonlight',
+];
+
+class WizardCategorySpec {
+  final String category;
+  final String title;
+  final String description;
+  final bool isSingleSelect;
+  final List<String> recommendationIds;
+
+  const WizardCategorySpec({
+    required this.category,
+    required this.title,
+    required this.description,
+    this.isSingleSelect = false,
+    required this.recommendationIds,
+  });
+}
+
+const wizardCategorySpecs = <WizardCategorySpec>[
+  WizardCategorySpec(
+    category: 'Launchers',
+    title: '1. Home Screen Launcher',
+    description:
+        'Classic Android home screen to switch easily between Peloton and third-party apps.',
+    isSingleSelect: true,
+    recommendationIds: ['lawnchair'],
+  ),
+  WizardCategorySpec(
+    category: 'Fitness',
+    title: '2. Fitness & Bike Metrics',
+    description:
+        'SmartSpin2k companion config/ERG app, Grupetto BLE FTMS metrics/overlay, and AfferFree metrics service.',
+    recommendationIds: ['smartspin2k', 'grupetto', 'afferfree'],
+  ),
+  WizardCategorySpec(
+    category: 'Accessibility',
+    title: '3. Voice Coaching (Accessibility)',
+    description:
+        'Recommended optional speech engine enabling spoken voice coaching in the SmartSpin2k companion app.',
+    recommendationIds: ['google-tts'],
+  ),
+  WizardCategorySpec(
+    category: 'App stores',
+    title: '4. On-Device App Stores',
+    description:
+        'Update or install apps directly from your tablet later without connecting a computer.',
+    recommendationIds: ['openpelo', 'aurora-store'],
+  ),
+  WizardCategorySpec(
+    category: 'Browsers',
+    title: '5. Web Browsers',
+    description: 'Full web browser for your tablet.',
+    recommendationIds: ['firefox'],
+  ),
+  WizardCategorySpec(
+    category: 'Files',
+    title: '6. File Managers',
+    description: 'Clean open-source Android file manager.',
+    recommendationIds: ['material-files'],
+  ),
+  WizardCategorySpec(
+    category: 'Media & streaming',
+    title: '7. Media & Desktop Streaming',
+    description:
+        'Stream Zwift or your desktop from a PC/Mac via Sunshine, or watch video and streaming apps.',
+    recommendationIds: ['moonlight'],
+  ),
 ];
 
 /// Returns one available app per recommended family in display order.
@@ -28,4 +99,68 @@ List<AppModel> recommendedApps(Iterable<AppModel> compatibleApps) {
     for (final id in recommendedAppIds)
       if (bestById.containsKey(id)) bestById[id]!,
   ];
+}
+
+/// Splits compatible apps for [category] into winning recommended apps (in
+/// [recommendedAppIds] priority order) and non-recommended additional apps,
+/// hiding lower-priority fallback variants of an already-compatible
+/// [AppModel.recommendationId].
+({List<AppModel> recommended, List<AppModel> additional}) wizardCategoryApps(
+  Iterable<AppModel> compatibleApps,
+  String category,
+) {
+  final categoryApps = [
+    for (final app in compatibleApps)
+      if (app.category == category) app,
+  ];
+  final winners = recommendedApps(categoryApps);
+  final additional = [
+    for (final app in categoryApps)
+      if (app.recommendationId == null ||
+          !recommendedAppIds.contains(app.recommendationId))
+        app,
+  ];
+  return (recommended: winners, additional: additional);
+}
+
+const defaultCatalogLauncherPackages = <String>{
+  'app.lawnchair',
+  'ch.deletescape.lawnchair.plah',
+  'ch.deletescape.lawnchair.ci',
+  'io.github.jimbasilio.bikestudio',
+  'de.mm20.launcher2.release',
+  'de.mm20.launcher2',
+  'fr.neamar.kiss',
+};
+
+/// Classifies whether [packageName] is a custom third-party launcher rather
+/// than stock Peloton Home or an Android/Google system fallback activity.
+bool isCustomThirdPartyLauncher(
+  String packageName, {
+  Set<String> catalogLauncherPackages = defaultCatalogLauncherPackages,
+  Set<String>? nonSystemPackages,
+}) {
+  final pkg = packageName.trim();
+  if (pkg.isEmpty) return false;
+  final lower = pkg.toLowerCase();
+  if (lower == 'com.onepeloton' || lower.startsWith('com.onepeloton.')) {
+    return false;
+  }
+  if (lower == 'android' ||
+      lower.startsWith('com.android.') ||
+      lower.startsWith('com.google.android.setupwizard')) {
+    return false;
+  }
+  if (catalogLauncherPackages.any((c) => c.toLowerCase() == lower) ||
+      lower.startsWith('app.lawnchair') ||
+      lower.startsWith('ch.deletescape.lawnchair') ||
+      lower.startsWith('de.mm20.launcher2') ||
+      lower.startsWith('fr.neamar.kiss')) {
+    return true;
+  }
+  if (nonSystemPackages != null &&
+      nonSystemPackages.any((p) => p.toLowerCase() == lower)) {
+    return true;
+  }
+  return false;
 }
