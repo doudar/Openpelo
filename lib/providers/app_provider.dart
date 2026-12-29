@@ -37,6 +37,9 @@ import 'package:intl/intl.dart';
 typedef FileDownload =
     Future<bool> Function(Uri url, File file, {void Function(int)? onBytes});
 
+/// The local APK install in progress. A null value is indeterminate.
+typedef LocalApkInstall = ({String label, double? value});
+
 enum AppStatusFilter { all, installed, uninstalled }
 
 class LogEntry {
@@ -76,6 +79,9 @@ class AppProvider with ChangeNotifier {
   Map<String, InstalledAppModel>? _installedApps;
   bool get hasInstalledAppInfo =>
       _inventoryTarget == catalogDevice && _installedApps != null;
+
+  // Separate from the provider so progress repaints only its own widget.
+  final localApkInstall = ValueNotifier<LocalApkInstall?>(null);
 
   final _pendingCatalogApps = <String>{};
   Future<void> _catalogTail = Future.value();
@@ -1430,9 +1436,7 @@ class AppProvider with ChangeNotifier {
 
     String? path;
     try {
-      path = Platform.isMacOS
-          ? await _pickMacOSApk()
-          : await _pickApkWithFilePicker();
+      path = await pickLocalApk();
     } on PlatformException catch (e) {
       _onLog("Could not open APK picker: ${e.message ?? e.code}", 'error');
       return false;
@@ -1459,6 +1463,7 @@ class AppProvider with ChangeNotifier {
       final metadata = await _checkApkForDevice([File(apkPath)], target);
       if (metadata == null) return false;
       _onLog("Installing local APK: $filename", 'info');
+      _setLocalApkInstall((label: 'Installing $filename…', value: null));
       if (target.transport == 'local') {
         final installed = await _localPackages.installCopy(File(apkPath));
         _onLog(
@@ -1470,7 +1475,7 @@ class AppProvider with ChangeNotifier {
         if (installed) await _applyNetflixFixesIfNeeded(metadata, target);
         return installed;
       }
-      String output = await _adbService.installApk(target.serial, apkPath);
+      String output = await _installApkWithProgress(target, apkPath);
 
       output = await _resolveInstallConflictIfNeeded(
         output: output,
@@ -1478,7 +1483,7 @@ class AppProvider with ChangeNotifier {
         packageHint: null,
         deviceSerial: target.serial,
         onConfirmReinstall: onConfirmReinstall,
-        retryInstall: () => _adbService.installApk(target.serial, apkPath),
+        retryInstall: () => _installApkWithProgress(target, apkPath),
       );
 
       if (output == 'Success') {
@@ -1491,10 +1496,52 @@ class AppProvider with ChangeNotifier {
     } catch (e) {
       _logInstallFailure(e);
     } finally {
+      _setLocalApkInstall(null);
       if (catalogDevice == target) await refreshInstalledApps();
       _setBusy(false);
     }
     return false;
+  }
+
+  void _setLocalApkInstall(LocalApkInstall? install) {
+    if (!_disposed) localApkInstall.value = install;
+  }
+
+  /// Shows the copy in the activity log and in [localApkInstall], which turns
+  /// indeterminate while Android installs the copied APK.
+  Future<String> _installApkWithProgress(
+    DeviceModel target,
+    String apkPath,
+  ) async {
+    final filename = p.basename(apkPath);
+    final total = await File(apkPath).length();
+    DownloadProgress? transfer;
+    try {
+      return await _adbService.installApkWithProgress(
+        target.serial,
+        apkPath,
+        onBytes: (bytes) {
+          var progress = transfer;
+          if (progress == null) {
+            progress = transfer = DownloadProgress(totalBytes: total);
+            _onLog('Sending $filename', 'upload', progress: progress);
+          }
+          progress.receive(bytes);
+          _setLocalApkInstall((
+            label: 'Sending $filename to ${target.displayName}…',
+            value: total > 0 ? (bytes / total).clamp(0.0, 1.0) : null,
+          ));
+        },
+        onCopied: (success) {
+          if (success) transfer?.receive(total);
+          transfer?.finish(success);
+          transfer = null;
+          _setLocalApkInstall((label: 'Installing $filename…', value: null));
+        },
+      );
+    } finally {
+      transfer?.finish(false);
+    }
   }
 
   void _logInstallFailure(Object error) {
@@ -1580,6 +1627,10 @@ class AppProvider with ChangeNotifier {
       return null;
     }
   }
+
+  @protected
+  Future<String?> pickLocalApk() =>
+      Platform.isMacOS ? _pickMacOSApk() : _pickApkWithFilePicker();
 
   Future<String?> _pickMacOSApk() async {
     try {
@@ -2501,6 +2552,7 @@ class AppProvider with ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    localApkInstall.dispose();
     mcp.dispose();
     _wirelessConnections.dispose();
     _heartbeatTimer?.cancel();

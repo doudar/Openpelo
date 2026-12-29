@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
+import '../widgets/local_install_progress.dart';
 import '../widgets/log_panel.dart';
 import '../widgets/mcp_server_dialog.dart';
 import '../widgets/app_list_widget.dart';
@@ -677,6 +678,15 @@ class _CatalogAndLog extends StatelessWidget {
             else
               SizedBox(height: listHeight, child: appList),
             const SizedBox(height: 10),
+            ValueListenableBuilder(
+              valueListenable: provider.localApkInstall,
+              builder: (context, install, child) => install == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: LocalInstallProgress(install: install),
+                    ),
+            ),
             Align(
               alignment: Alignment.centerRight,
               child: OutlinedButton.icon(
