@@ -18,13 +18,15 @@
     {
       "file": "step1_device_settings.webp",
       "kind": "animated_capture",
-      "source": "placeholder",
+      "source": "verified_capture",
+      "origin": "peloton_tablet_capture",
       "description": "Peloton top-right menu -> Device Settings"
     },
     {
       "file": "step1_build_number.webp",
       "kind": "animated_capture",
-      "source": "placeholder",
+      "source": "verified_capture",
+      "origin": "peloton_tablet_capture",
       "description": "Device Settings -> About tablet -> tap Build number 7 times"
     },
     {
@@ -36,7 +38,8 @@
     {
       "file": "step2_authorize_prompt.webp",
       "kind": "static_capture",
-      "source": "placeholder",
+      "source": "verified_capture",
+      "origin": "peloton_tablet_capture",
       "description": "Android Allow USB debugging authorization prompt"
     }
   ]

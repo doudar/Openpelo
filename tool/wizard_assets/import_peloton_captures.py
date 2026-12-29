@@ -57,7 +57,7 @@ def encode_video_to_webp(
         "-vf",
         f"fps={fps},scale={width}:-1:flags=lanczos",
         "-vcodec",
-        "libwebp",
+        "libwebp_anim",
         "-lossless",
         "0",
         "-compression_level",
