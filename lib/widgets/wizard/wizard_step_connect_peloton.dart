@@ -389,16 +389,19 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
                 ),
               ],
             ),
-            if (provider.devices.length > 1) ...[
+            // A different tablet is not selected automatically after a swap.
+            if (provider.devices.length > 1 ||
+                (provider.devices.isNotEmpty && selectedDevice == null)) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: ValueKey(selectedDevice?.serial),
                 initialValue: selectedDevice?.serial,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText:
-                      'Target device (multiple Android devices detected)',
-                  contentPadding: EdgeInsets.symmetric(
+                decoration: InputDecoration(
+                  labelText: provider.devices.length > 1
+                      ? 'Target device (multiple Android devices detected)'
+                      : 'Select the tablet to set up',
+                  contentPadding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 8,
                   ),

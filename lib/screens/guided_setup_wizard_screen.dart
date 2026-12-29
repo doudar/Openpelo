@@ -117,8 +117,6 @@ class _GuidedSetupWizardScreenState extends State<GuidedSetupWizardScreen> {
     final preExistingPackages = <String>{
       ...state.cachedInstalledApps.keys,
       ...state.cachedNonSystemPackages,
-      for (final l in state.detectedLaunchers)
-        if (l['package'] != null && l['package']!.isNotEmpty) l['package']!,
     };
     final catalogLauncherPkgs = <String>{
       ...defaultCatalogLauncherPackages,
@@ -129,12 +127,25 @@ class _GuidedSetupWizardScreenState extends State<GuidedSetupWizardScreen> {
         if (app.category == 'Launchers' && app.androidPackage != null)
           app.androidPackage!,
     };
+    // Stock launchers must not count as apps the user installed.
+    final customLauncherPackages = {
+      for (final launcher in state.detectedLaunchers)
+        if (isCustomThirdPartyLauncher(
+          launcher['package'] ?? '',
+          catalogLauncherPackages: catalogLauncherPkgs,
+          nonSystemPackages: state.cachedNonSystemPackages,
+        ))
+          launcher['package']!,
+    };
 
     setState(() {
       _installSession = WizardInstallSession(
         deviceScopeKey: state.deviceScopeKey,
         queuedApps: selectedApps,
-        preExistingInstalledPackages: preExistingPackages,
+        preExistingInstalledPackages: {
+          ...preExistingPackages,
+          ...customLauncherPackages,
+        },
         catalogLauncherPackages: catalogLauncherPkgs,
         initialLaunchers: state.detectedLaunchers,
       );
@@ -148,7 +159,13 @@ class _GuidedSetupWizardScreenState extends State<GuidedSetupWizardScreen> {
     }
     if (step == 1 || step == 2) return true;
     if (step == 3) return provider.selectedDevice != null;
-    if (step == 4) return _installSession != null;
+    if (step == 4) {
+      // Results and retries belong to the tablet they were started on.
+      final session = _installSession;
+      final device = provider.catalogDevice;
+      return session != null &&
+          (device == null || session.deviceScopeKey == _deviceScopeKey(device));
+    }
     return false;
   }
 

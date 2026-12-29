@@ -51,7 +51,7 @@ void main() {
   });
 
   testWidgets(
-    'AppEntryGate shows neutral loading screen until startup completes, then opens Welcome Choice and restores MCP',
+    'AppEntryGate opens Welcome Choice without waiting for ADB setup and restores MCP',
     (tester) async {
       tester.view.physicalSize = const Size(1100, 820);
       tester.view.devicePixelRatio = 1.0;
@@ -79,21 +79,19 @@ void main() {
         ),
       );
 
-      // While _initConnections is still awaiting initGate, neutral loading view renders
-      expect(provider.isStartupReady, isFalse);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.text('Start Guided Peloton Setup'), findsNothing);
       expect(mcpRestored, 1);
-
-      initGate.complete();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
+      // ADB setup is still running, but the app is already usable.
+      expect(initGate.isCompleted, isFalse);
       expect(provider.isStartupReady, isTrue);
       expect(provider.launchWizardOpen, isTrue);
       expect(find.text('Welcome to OpenPelo'), findsOneWidget);
       expect(find.text('Start Guided Peloton Setup'), findsOneWidget);
       expect(find.text('Manage Bike Myself'), findsOneWidget);
+      initGate.complete();
+      await tester.pump();
 
       // Clicking Start Guided Peloton Setup immediately persists has_seen_guided_wizard = true
       // while keeping launchWizardOpen = true so the wizard stays open!

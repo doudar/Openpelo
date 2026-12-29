@@ -75,6 +75,7 @@ class AppProvider with ChangeNotifier {
   final FileDownload? _downloadOverride;
   final FileDownloadWithProgress? _downloadWithProgressOverride;
   bool isStartupReady = false;
+  Future<void> _adbSetup = Future.value();
   bool hasSeenGuidedWizard = false;
   bool launchWizardOpen = false;
   DeviceModel? localDevice;
@@ -246,7 +247,9 @@ class AppProvider with ChangeNotifier {
     return UsbDiagnosticsService(_adbService).inspect(target);
   }
 
-  Future<UsbDiagnostics> inspectWizardUsbConnection() {
+  Future<UsbDiagnostics> inspectWizardUsbConnection() async {
+    // Never run adb while the bundled platform-tools are being replaced.
+    await _adbSetup;
     return UsbDiagnosticsService(
       _adbService,
     ).inspect(selectedDevice, matchSinglePhysicalUsb: true);
@@ -314,7 +317,11 @@ class AppProvider with ChangeNotifier {
         launchWizardOpen = true;
       }
       _wirelessConnections.restore(prefs?.getString('wireless_adb_addresses'));
-      await _adbService.init();
+      // ADB setup can be slow or stall, so it must not hold back the UI.
+      _adbSetup = _adbService.init();
+      isStartupReady = true;
+      if (!_disposed) notifyListeners();
+      await _adbSetup;
     } catch (error) {
       _onLog('Startup initialization error: $error', 'error');
       launchWizardOpen = false;
@@ -1451,6 +1458,11 @@ class AppProvider with ChangeNotifier {
         current.identityKey == expected.identityKey;
   }
 
+  Future<bool> _isInstallTargetReachable(DeviceModel? target) async =>
+      target != null &&
+      (target.transport == 'local' ||
+          await _adbService.isDeviceReachable(target.serial));
+
   String _describeInstallError(Object error) {
     return error is PlatformException
         ? [error.message ?? error.code, ?error.details].join(' ')
@@ -1674,7 +1686,12 @@ class AppProvider with ChangeNotifier {
           installedPackageId: metadata.packageId ?? app.androidPackage,
         );
       } finally {
-        await tempDir.delete(recursive: true);
+        try {
+          await tempDir.delete(recursive: true);
+        } catch (error) {
+          // A locked temporary file must not change the install result.
+          _onLog('Could not remove temporary files: $error', 'info');
+        }
       }
     } catch (e) {
       _logInstallFailure(e);
@@ -1762,7 +1779,11 @@ class AppProvider with ChangeNotifier {
             );
             continue;
           }
-          final current = catalogDevice;
+          // The heartbeat is paused while busy, so an unplugged tablet stays
+          // selected. Ask ADB directly before downloading each app.
+          final current = await _isInstallTargetReachable(catalogDevice)
+              ? catalogDevice
+              : null;
           if (current == null || !_isSameInstallTarget(activeTarget, current)) {
             pausedForDisconnect = true;
             final activeMessage = current == null
@@ -1789,13 +1810,20 @@ class AppProvider with ChangeNotifier {
           if (!_disposed) notifyListeners();
 
           final latestApp = availableApps[app.name] ?? app;
-          final outcome = await _installSingleCatalogApp(
+          var outcome = await _installSingleCatalogApp(
             activeTarget,
             latestApp,
             onConfirmReinstall: onConfirmReinstall,
             cancelToken: cancelToken,
             onProgress: (progress) => onProgress(app, progress),
           );
+          if (outcome.status == CatalogInstallResultStatus.failed &&
+              !await _isInstallTargetReachable(activeTarget)) {
+            outcome = const CatalogInstallOutcome(
+              CatalogInstallResultStatus.targetChanged,
+              message: 'Tablet disconnected during installation.',
+            );
+          }
           outcomes[app.name] = outcome;
           switch (outcome.status) {
             case CatalogInstallResultStatus.installed:
@@ -1820,7 +1848,10 @@ class AppProvider with ChangeNotifier {
               );
             case CatalogInstallResultStatus.targetChanged:
               pausedForDisconnect = true;
-              final isDrop = catalogDevice == null;
+              // Still selected means the tablet stopped answering ADB.
+              final isDrop =
+                  catalogDevice == null ||
+                  _isSameInstallTarget(activeTarget, catalogDevice);
               pausedMessage = isDrop
                   ? 'Paused — tablet disconnected.'
                   : 'Paused — selected device changed.';

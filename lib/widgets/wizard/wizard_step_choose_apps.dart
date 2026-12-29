@@ -361,6 +361,13 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
     final hasCachedApps = _state.cachedAvailableApps.isNotEmpty;
     final isInitialLoading =
         (!hasCachedApps && provider.isCheckingCatalog) ||
+        // Wait for the first installed-app check, or an early click would
+        // cancel the recommended pre-selection.
+        (hasCachedApps &&
+            provider.isCheckingCatalog &&
+            !provider.hasInstalledAppInfo &&
+            !_state.initialPreselectionApplied &&
+            !_state.userModifiedSelections) ||
         (hasCachedApps &&
             provider.hasInstalledAppInfo &&
             !_state.launcherCheckDone &&
@@ -413,7 +420,10 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
 
     final appsMap = _state.cachedAvailableApps;
     final isReloadingInBackground = provider.isCheckingCatalog && hasCachedApps;
-    final effectiveHasInstalledInfo = isReloadingInBackground
+    final catalogRefreshFailed =
+        provider.availableApps.isEmpty && !provider.isCheckingCatalog;
+    final effectiveHasInstalledInfo =
+        isReloadingInBackground || catalogRefreshFailed
         ? _state.cachedHasInstalledAppInfo
         : provider.hasInstalledAppInfo;
     final selectedApps = _state.orderedSelectedApps();
@@ -479,7 +489,7 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
                     ),
                     const SizedBox(height: 14),
 
-                    if (!effectiveHasInstalledInfo &&
+                    if ((catalogRefreshFailed || !effectiveHasInstalledInfo) &&
                         !provider.isCheckingCatalog) ...[
                       Container(
                         padding: const EdgeInsets.all(14),
@@ -506,15 +516,21 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
                                   color: AppColors.warning,
                                 ),
                                 const SizedBox(width: 10),
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 620,
-                                  ),
-                                  child: Text(
-                                    "Could not read installed apps from tablet. Automatic pre-selection was skipped so existing apps aren't reinstalled.",
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: colorScheme.onTertiaryContainer,
-                                      fontWeight: FontWeight.w600,
+                                Flexible(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 620,
+                                    ),
+                                    child: Text(
+                                      catalogRefreshFailed
+                                          ? 'Could not refresh the app catalog. Check your internet connection and retry.'
+                                          : "Could not read installed apps from tablet. Automatic pre-selection was skipped so existing apps aren't reinstalled.",
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color:
+                                                colorScheme.onTertiaryContainer,
+                                            fontWeight: FontWeight.w600,
+                                          ),
                                     ),
                                   ),
                                 ),
@@ -523,6 +539,8 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
                             OutlinedButton.icon(
                               onPressed: provider.isBusy
                                   ? null
+                                  : catalogRefreshFailed
+                                  ? provider.refreshCatalog
                                   : () async {
                                       await provider.refreshInstalledApps();
                                       if (mounted) {
@@ -531,7 +549,11 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
                                       }
                                     },
                               icon: const Icon(Icons.refresh, size: 18),
-                              label: const Text('Retry Installed App Check'),
+                              label: Text(
+                                catalogRefreshFailed
+                                    ? 'Retry Catalog Check'
+                                    : 'Retry Installed App Check',
+                              ),
                             ),
                           ],
                         ),
@@ -619,12 +641,14 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
                             label: const Text('Back'),
                           ),
                           const SizedBox(width: 14),
-                          Text(
-                            selectedApps.isEmpty
-                                ? '0 apps selected'
-                                : '${selectedApps.length} app${selectedApps.length == 1 ? '' : 's'} selected',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
+                          Flexible(
+                            child: Text(
+                              selectedApps.isEmpty
+                                  ? '0 apps selected'
+                                  : '${selectedApps.length} app${selectedApps.length == 1 ? '' : 's'} selected',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ],

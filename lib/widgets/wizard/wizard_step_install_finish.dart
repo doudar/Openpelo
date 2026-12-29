@@ -108,6 +108,9 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
     if (!mounted || appsToRun.isEmpty || _session.isBatchRunning) return;
     final provider = context.read<AppProvider>();
     final token = WizardCancelToken();
+    // The current app keeps installing after Stop & Exit, so its signature
+    // prompt needs a context that outlives this step.
+    final dialogContext = Navigator.of(context, rootNavigator: true).context;
 
     setState(() {
       _session.hasBatchStarted = true;
@@ -126,7 +129,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
         appsToRun,
         cancelToken: token,
         onConfirmReinstall: (appName) =>
-            showReinstallConfirmDialog(context, appName),
+            showReinstallConfirmDialog(dialogContext, appName),
         onProgress: (app, progress) {
           if (progress.stage == WizardAppStage.installed) {
             final pkg = progress.installedPackageId ?? app.androidPackage;
@@ -474,12 +477,14 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                             : AppColors.warning,
                       ),
                     const SizedBox(width: 10),
-                    Text(
-                      _session.isBatchRunning
-                          ? 'Installing Selected Apps (${_session.installedCount} / ${_session.queuedApps.length})'
-                          : 'App Installation Summary (${_session.installedCount} / ${_session.queuedApps.length} installed)',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    Flexible(
+                      child: Text(
+                        _session.isBatchRunning
+                            ? 'Installing Selected Apps (${_session.installedCount} / ${_session.queuedApps.length})'
+                            : 'App Installation Summary (${_session.installedCount} / ${_session.queuedApps.length} installed)',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],

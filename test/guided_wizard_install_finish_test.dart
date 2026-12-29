@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -19,6 +20,26 @@ import 'package:openpelo/widgets/wizard/wizard_step_install_finish.dart';
 
 const _validZipHeader = <int>[0x50, 0x4b, 0x03, 0x04, 0x00, 0x00];
 final _validZipSha256 = sha256.convert(_validZipHeader).toString();
+
+class _LockedDirectory extends Fake implements Directory {
+  _LockedDirectory(this.path);
+
+  @override
+  final String path;
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) async =>
+      throw const FileSystemException('File is in use');
+}
+
+class _LockedStaging extends LocalPackages {
+  @override
+  Future<Directory> stagingDirectory() async {
+    final directory = await Directory.systemTemp.createTemp();
+    addTearDown(() => directory.delete(recursive: true));
+    return _LockedDirectory(directory.path);
+  }
+}
 
 class _TempStaging extends LocalPackages {
   @override
@@ -46,6 +67,11 @@ class _Step4Adb extends AdbService {
 
   final installed = <String>{};
   final failPackages = <String>{};
+  final conflictPackages = <String>{};
+  bool reachable = true;
+
+  @override
+  Future<bool> isDeviceReachable(String serial) async => reachable;
   String defaultLauncher = 'com.onepeloton.Launcher/.MainActivity';
   List<Map<String, String>> launchers = [
     {
@@ -80,6 +106,11 @@ class _Step4Adb extends AdbService {
         .split(Platform.pathSeparator)
         .last
         .replaceAll('.apk', '');
+    if (!reachable) return "adb: device '$serial' not found";
+    if (conflictPackages.contains(base)) {
+      return 'Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: '
+          'Package $base signatures do not match]';
+    }
     if (failPackages.contains(base)) {
       return 'Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]';
     }
@@ -464,6 +495,154 @@ void main() {
       expect(find.text('Installed'), findsNWidgets(2));
     },
   );
+
+  test('unplugging mid-batch pauses without downloading later apps', () async {
+    final adb = _Step4Adb();
+    final downloads = <String>[];
+    final provider = AppProvider(
+      adbService: adb,
+      localPackages: _TempStaging(),
+      catalogService: CatalogService(probeService: _Step4Probe()),
+      downloadFileWithProgress: (url, file, {onProgress}) async {
+        downloads.add(url.path);
+        await file.writeAsBytes(_validZipHeader);
+        // Polling is paused, so the provider still has the tablet selected.
+        adb.reachable = false;
+        return true;
+      },
+    );
+    addTearDown(provider.dispose);
+    final bike = _usbBike();
+    provider.devices = [bike];
+    provider.selectedDevice = bike;
+
+    final messages = <String, String?>{};
+    final outcomes = await provider.runWizardInstallBatch(
+      [
+        for (final id in ['app1', 'app2', 'app3'])
+          _testApp(id, id, resolvedUrl: 'https://example.org/$id.apk'),
+      ],
+      onConfirmReinstall: (_) async => false,
+      onProgress: (app, progress) => messages[app.name] = progress.message,
+    );
+
+    expect(downloads, ['/app1.apk']);
+    expect(
+      outcomes.values.map((outcome) => outcome.status),
+      everyElement(CatalogInstallResultStatus.targetChanged),
+    );
+    expect(messages['app1'], 'Tablet disconnected during installation.');
+    expect(messages['app3'], 'Paused — tablet disconnected.');
+  });
+
+  test(
+    'a locked temporary folder does not turn an install into a failure',
+    () async {
+      final provider = AppProvider(
+        adbService: _Step4Adb(),
+        localPackages: _LockedStaging(),
+        catalogService: CatalogService(probeService: _Step4Probe()),
+        downloadFileWithProgress: (url, file, {onProgress}) async {
+          await file.writeAsBytes(_validZipHeader);
+          return true;
+        },
+      );
+      addTearDown(provider.dispose);
+      final bike = _usbBike();
+      provider.devices = [bike];
+      provider.selectedDevice = bike;
+
+      final outcomes = await provider.runWizardInstallBatch(
+        [_testApp('app1', 'app1', resolvedUrl: 'https://example.org/app1.apk')],
+        onConfirmReinstall: (_) async => false,
+        onProgress: (_, _) {},
+      );
+      expect(outcomes['app1']!.isInstalled, isTrue);
+    },
+  );
+
+  testWidgets('signature prompt still appears after leaving Step 4', (
+    tester,
+  ) async {
+    // Narrow enough to also catch overflow in the install summary header.
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final gate = Completer<void>();
+    final provider = AppProvider(
+      adbService: _Step4Adb()..conflictPackages.add('app1'),
+      localPackages: _TempStaging(),
+      catalogService: CatalogService(probeService: _Step4Probe()),
+      downloadFileWithProgress: (url, file, {onProgress}) async {
+        await gate.future;
+        await file.writeAsBytes(_validZipHeader);
+        return true;
+      },
+    );
+    addTearDown(provider.dispose);
+    final bike = _usbBike();
+    provider.devices = [bike];
+    provider.selectedDevice = bike;
+    final session = WizardInstallSession(
+      deviceScopeKey: bike.identityKey!,
+      queuedApps: [
+        _testApp('app1', 'app1', resolvedUrl: 'https://example.org/app1.apk'),
+      ],
+      preExistingInstalledPackages: const {},
+      catalogLauncherPackages: const {},
+    );
+    final showStep = ValueNotifier(true);
+    addTearDown(showStep.dispose);
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>.value(
+        value: provider,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: showStep,
+              builder: (_, visible, _) => visible
+                  ? WizardStepInstallFinish(
+                      session: session,
+                      onBackToChooseApps: () {},
+                      onDone: () {},
+                      onSessionChanged: () {},
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(session.isBatchRunning, isTrue);
+    showStep.value = false;
+    await tester.pump();
+    gate.complete();
+
+    final prompt = find.text('Signature Mismatch');
+    for (var i = 0; i < 100 && prompt.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(prompt, findsOneWidget);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    for (var i = 0; i < 100 && session.isBatchRunning; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(session.isBatchRunning, isFalse);
+    expect(
+      session.progressByAppName['app1']!.message,
+      contains('existing app kept'),
+    );
+  });
 
   testWidgets(
     'mid-finish catalog reload (Wi-Fi ADB transition) keeps Set Default Home Screen, Wi-Fi card, and Next Steps intact',

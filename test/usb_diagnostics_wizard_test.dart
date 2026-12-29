@@ -250,4 +250,49 @@ GENERIC_FITNESS_TAB device usb:1-4 transport_id:8
       expect(find.text('Confirmed'), findsNWidgets(3));
     },
   );
+
+  testWidgets('a single unselected replacement tablet can be chosen', (
+    tester,
+  ) async {
+    final provider = _Step2DesktopProvider(
+      const UsbDiagnostics(
+        UsbDetection.confirmed,
+        UsbAdbState.connected,
+        isWindows: false,
+      ),
+    );
+    addTearDown(provider.dispose);
+    provider.devices = [
+      DeviceModel(
+        serial: 'BIKE_B',
+        status: 'device',
+        transport: 'usb',
+        name: 'Peloton B',
+        manufacturer: 'Peloton',
+      ),
+    ];
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>.value(
+        value: provider,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: WizardStepConnectPeloton(
+              isAndroidOverride: false,
+              onBack: () {},
+              onNext: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final dropdown = find.byType(DropdownButtonFormField<String>);
+    expect(dropdown, findsOneWidget);
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Peloton B').last);
+    await tester.pumpAndSettle();
+    expect(provider.selectedDevice?.serial, 'BIKE_B');
+  });
 }

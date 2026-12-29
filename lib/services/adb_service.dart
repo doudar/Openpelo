@@ -204,6 +204,25 @@ class AdbService {
     }
   }
 
+  /// Whether [serial] still answers ADB. Used while device polling is paused.
+  Future<bool> isDeviceReachable(String serial) async {
+    if (_usesDartClient) {
+      final connected = await getConnectedDevices();
+      return connected.any((device) => device.serial == serial);
+    }
+    try {
+      final result = await runAdbCommand(
+        ['-s', serial, 'shell', 'echo', 'ok'],
+        allowFailure: true,
+        timeout: const Duration(seconds: 15),
+        logOutput: false,
+      );
+      return result.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Starts a long-lived desktop ADB client using the same bundled executable
   /// as [runAdbCommand]. The caller owns the returned process and its output.
   Future<Process> startAdbProcess(List<String> args) async {

@@ -10,6 +10,7 @@ import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/screens/guided_setup_wizard_screen.dart';
 import 'package:openpelo/services/adb_service.dart';
 import 'package:openpelo/services/config_service.dart';
+import 'package:openpelo/services/usb_diagnostics.dart';
 import 'package:openpelo/theme/app_theme.dart';
 
 class _ChooseAppsAdb extends AdbService {
@@ -401,4 +402,169 @@ void main() {
       );
     },
   );
+
+  Future<AppProvider> openStep3(
+    WidgetTester tester,
+    _ChooseAppsAdb adb, {
+    Size size = const Size(1100, 950),
+    bool readInstalledApps = true,
+    bool checkingCatalog = false,
+    DeviceModel? device,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final catalog = _sampleCatalog();
+    final provider = _CatalogRetryProvider(
+      adbService: adb,
+      configService: _TestConfigService(catalog),
+    );
+    addTearDown(provider.dispose);
+    final bike = device ?? _bike();
+    provider.devices = [bike];
+    provider.selectedDevice = bike;
+    provider.availableApps = catalog;
+    provider.isCheckingCatalog = checkingCatalog;
+    if (readInstalledApps) await provider.refreshInstalledApps();
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>.value(
+        value: provider,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const GuidedSetupWizardScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    return provider;
+  }
+
+  testWidgets(
+    'waits for the first installed-app check before showing choices',
+    (tester) async {
+      final provider = await openStep3(
+        tester,
+        _ChooseAppsAdb(),
+        readInstalledApps: false,
+        checkingCatalog: true,
+      );
+      expect(find.textContaining('Checking compatible apps'), findsOneWidget);
+      expect(find.byType(Checkbox), findsNothing);
+
+      await provider.refreshInstalledApps();
+      provider.isCheckingCatalog = false;
+      provider.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(find.text('4 apps selected'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a failed catalog refresh offers a catalog retry', (
+    tester,
+  ) async {
+    final provider = await openStep3(tester, _ChooseAppsAdb());
+    await tester.pumpAndSettle();
+    provider.availableApps = {};
+    provider.notifyListeners();
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Could not refresh the app catalog'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Could not read installed apps'), findsNothing);
+    await tester.tap(find.text('Retry Catalog Check'));
+    expect((provider as _CatalogRetryProvider).catalogRetries, 1);
+  });
+
+  testWidgets('installed-app warning fits a narrow phone', (tester) async {
+    await openStep3(
+      tester,
+      _ChooseAppsAdb()..failInstalledQuery = true,
+      size: const Size(360, 800),
+    );
+    await tester.pumpAndSettle();
+    final warning = find.textContaining('Could not read installed apps');
+    expect(warning, findsOneWidget);
+    expect(tester.getRect(warning).right, lessThanOrEqualTo(360));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Step 4 ignores stock launchers and stays locked for another tablet',
+    (tester) async {
+      final adb = _ChooseAppsAdb()
+        ..launchers = [
+          {
+            'package': 'com.sec.android.app.launcher',
+            'component': 'com.sec.android.app.launcher/.Home',
+            'label': 'Stock Home',
+          },
+        ]
+        ..installedPackages = [
+          for (final app in _sampleCatalog().values)
+            if (app.category != 'Launchers')
+              InstalledAppModel(
+                packageName: app.packageId!,
+                label: app.name,
+                isSystemApp: false,
+                versionCode: 10,
+              ),
+        ];
+      final provider = await openStep3(tester, adb);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('None / Keep current launcher'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Skip to Quick Setup'));
+      await tester.pumpAndSettle();
+      expect(find.text('Step 4: Install & Quick Setup'), findsOneWidget);
+      expect(find.text('1. Set Default Home Screen'), findsNothing);
+
+      Future<void> tapStep(String title) async {
+        await tester.ensureVisible(find.text(title));
+        await tester.pump();
+        await tester.tap(find.text(title));
+        await tester.pump();
+      }
+
+      // The same tablet can return to its own session.
+      await tapStep('Connect Peloton');
+      await tapStep('Install & Quick Setup');
+      expect(find.text('Step 4: Install & Quick Setup'), findsOneWidget);
+
+      await tapStep('Connect Peloton');
+      final other = DeviceModel(
+        serial: 'BIKE2',
+        status: 'device',
+        transport: 'usb',
+        name: 'Peloton Bike',
+        manufacturer: 'Peloton',
+        hardwareSerial: 'HW_BIKE_2',
+        apiLevel: 30,
+      );
+      provider.devices = [other];
+      provider.selectedDevice = other;
+      provider.notifyListeners();
+      await tester.pump();
+      await tapStep('Install & Quick Setup');
+      expect(find.text('Step 4: Install & Quick Setup'), findsNothing);
+    },
+  );
+}
+
+class _CatalogRetryProvider extends AppProvider {
+  _CatalogRetryProvider({super.adbService, super.configService});
+
+  int catalogRetries = 0;
+
+  @override
+  Future<void> refreshCatalog() async => catalogRetries++;
+
+  @override
+  Future<UsbDiagnostics> inspectWizardUsbConnection() async =>
+      const UsbDiagnostics(
+        UsbDetection.confirmed,
+        UsbAdbState.connected,
+        isWindows: false,
+      );
 }
