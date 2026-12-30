@@ -199,7 +199,8 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
         custom.add(launcher);
       }
     }
-    // Prefer any launcher that was installed during this session first.
+    // Honor an explicit install first, then offer Bike Studio ahead of other
+    // launchers already present, regardless of the order returned by ADB.
     final installedInSessionPkgs = {
       for (final app in _session.queuedApps)
         if (app.category == 'Launchers' &&
@@ -208,12 +209,20 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
             app.androidPackage != null)
           app.androidPackage!,
     };
-    custom.sort((a, b) {
-      final aNew = installedInSessionPkgs.contains(a['package']) ? 0 : 1;
-      final bNew = installedInSessionPkgs.contains(b['package']) ? 0 : 1;
-      return aNew.compareTo(bNew);
-    });
+    int priority(Map<String, String> launcher) {
+      final pkg = launcher['package'];
+      if (installedInSessionPkgs.contains(pkg)) return 0;
+      return pkg == bikeStudioPackage ? 1 : 2;
+    }
+
+    custom.sort((a, b) => priority(a).compareTo(priority(b)));
     return custom;
+  }
+
+  String _launcherLabel(Map<String, String> launcher) {
+    // Some tablets return the package name instead of the app label.
+    if (launcher['package'] == bikeStudioPackage) return 'Bike Studio';
+    return launcher['label'] ?? launcher['package'] ?? 'Launcher';
   }
 
   bool _hasQueuedOrKnownCustomLauncher() {
@@ -238,7 +247,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
 
   Future<void> _setDefaultLauncher(Map<String, String> launcher) async {
     final component = launcher['component'] ?? '';
-    final label = launcher['label'] ?? launcher['package'] ?? 'Launcher';
+    final label = _launcherLabel(launcher);
     if (component.isEmpty) return;
 
     final provider = context.read<AppProvider>();
@@ -690,12 +699,9 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
     final colorScheme = theme.colorScheme;
     final customLaunchers = _customLaunchers();
     final primaryLauncher = customLaunchers.firstOrNull;
-    final primaryLabel =
-        primaryLauncher?['label'] ??
-        primaryLauncher?['package'] ??
-        'Custom Launcher';
     final primaryComponent = primaryLauncher?['component'] ?? '';
     final isAlreadyDefault =
+        primaryLauncher != null &&
         primaryComponent.isNotEmpty &&
         _session.defaultLauncherComponent == primaryComponent;
 
@@ -727,7 +733,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Make your new launcher open when you press Home so you can easily switch between Peloton and third-party apps. Your Peloton app remains a normal app tile, and Peloton Home can be restored anytime from Tools → Set Default Launcher.',
+              'Choose what opens when you press Home. You can restore Peloton Home anytime from Tools → Set Default Launcher.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,
                 height: 1.35,
@@ -757,7 +763,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '$primaryLabel is set as your Default Home Screen.',
+                        '${_launcherLabel(primaryLauncher)} is set as your Default Home Screen.',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: AppColors.success,
                           fontWeight: FontWeight.w700,
@@ -791,7 +797,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                             )
                           : const Icon(Icons.home, size: 18),
                       label: Text(
-                        'Set ${launcher['label'] ?? launcher['package']} as Default Home Screen',
+                        'Set ${_launcherLabel(launcher)} as Default Home Screen',
                       ),
                     ),
                 ],
@@ -953,13 +959,14 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
           app.recommendationId!,
     };
 
-    final hasLawnchair =
-        installedRecIds.contains('lawnchair') ||
-        pkgs.any(
-          (p) =>
-              p.startsWith('app.lawnchair') ||
-              p.startsWith('ch.deletescape.lawnchair'),
-        );
+    final hasBikeStudio =
+        installedRecIds.contains(bikeStudioRecommendationId) ||
+        pkgs.contains(bikeStudioPackage);
+    final hasLawnchair = pkgs.any(
+      (p) =>
+          p.startsWith('app.lawnchair') ||
+          p.startsWith('ch.deletescape.lawnchair'),
+    );
     final hasGrupettoOrSs2k =
         installedRecIds.contains('grupetto') ||
         installedRecIds.contains('smartspin2k') ||
@@ -972,6 +979,11 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
         installedRecIds.contains('afferfree') || pkgs.contains('org.afferfree');
 
     final items = <(String title, String body)>[
+      if (hasBikeStudio)
+        (
+          'Bike Studio',
+          'Open Bike Studio and tap Bike Status to check your setup. Tap Updates to check for new app versions.',
+        ),
       if (hasLawnchair)
         (
           'Lawnchair Landscape Rotation',

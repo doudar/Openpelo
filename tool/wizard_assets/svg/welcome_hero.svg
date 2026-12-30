@@ -102,11 +102,11 @@
       <text x="37" y="45" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" fill="#FFFFFF">Grupetto</text>
     </g>
 
-    <!-- Tile 4: Lawnchair -->
+    <!-- Tile 4: Bike Studio -->
     <g transform="translate(24, 106)">
       <rect width="74" height="54" rx="10" fill="#3949AB"/>
       <path d="M27 26 L37 16 L47 26 V32 H27 Z" fill="#FFFFFF"/>
-      <text x="37" y="46" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" fill="#FFFFFF">Lawnchair</text>
+      <text x="37" y="46" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" fill="#FFFFFF">Bike Studio</text>
     </g>
     <!-- Tile 5: Moonlight / Zwift -->
     <g transform="translate(111, 106)">

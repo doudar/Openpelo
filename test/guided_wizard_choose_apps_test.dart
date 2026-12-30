@@ -83,13 +83,12 @@ Map<String, AppModel> _sampleCatalog() => {
     'Lawnchair Launcher',
     category: 'Launchers',
     packageId: 'app.lawnchair',
-    recommendationId: 'lawnchair',
-    priority: 1,
   ),
   'Bike Studio': _makeApp(
     'Bike Studio',
     category: 'Launchers',
     packageId: 'io.github.jimbasilio.bikestudio',
+    recommendationId: 'bike-studio',
   ),
   'SmartSpin2k': _makeApp(
     'SmartSpin2k',
@@ -156,8 +155,8 @@ void main() {
       final bike = _bike();
       provider.devices = [bike];
       provider.selectedDevice = bike;
-      provider.availableApps = Map.of(catalog)..remove('Firefox');
-      provider.catalogUnavailable = {'Firefox': 'HTTP 503 unavailable'};
+      provider.availableApps = Map.of(catalog)..remove('Bike Studio');
+      provider.catalogUnavailable = {'Bike Studio': 'HTTP 503 unavailable'};
       await provider.refreshInstalledApps();
       expect(provider.hasInstalledAppInfo, isFalse);
 
@@ -180,13 +179,13 @@ void main() {
       expect(find.text('0 apps selected'), findsOneWidget);
       expect(find.text('Skip to Quick Setup'), findsOneWidget);
 
-      // Unverified recommended app notice shown inline inside Browsers category
+      // The unavailable launcher recommendation is still explained inline.
       await tester.ensureVisible(
-        find.textContaining('Firefox is temporarily unavailable'),
+        find.textContaining('Bike Studio is temporarily unavailable'),
       );
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('Firefox is temporarily unavailable'),
+        find.textContaining('Bike Studio is temporarily unavailable'),
         findsOneWidget,
       );
 
@@ -211,8 +210,8 @@ void main() {
       await tester.tap(find.text('Retry Installed App Check'));
       await tester.pumpAndSettle();
 
-      // Stock Peloton launcher -> Lawnchair pre-selected, SmartSpin2k pre-selected,
-      // already-installed Grupetto excluded & badged Installed -> 2 apps selected!
+      // SmartSpin2k and Firefox remain. Don't substitute Lawnchair for Bike Studio.
+      expect(find.widgetWithText(Chip, 'Lawnchair Launcher'), findsNothing);
       expect(find.text('2 apps selected'), findsOneWidget);
       expect(find.text('Install Selected Apps (2)'), findsOneWidget);
       expect(find.text('Installed'), findsOneWidget);
@@ -235,9 +234,9 @@ void main() {
             'label': 'Peloton',
           },
           {
-            'package': 'io.github.jimbasilio.bikestudio',
-            'component': 'io.github.jimbasilio.bikestudio/.MainActivity',
-            'label': 'Bike Studio',
+            'package': 'app.lawnchair',
+            'component': 'app.lawnchair/.LawnchairLauncher',
+            'label': 'Lawnchair',
           },
         ]
         ..installedPackages = [
@@ -247,8 +246,8 @@ void main() {
             isSystemApp: true,
           ),
           const InstalledAppModel(
-            packageName: 'io.github.jimbasilio.bikestudio',
-            label: 'Bike Studio',
+            packageName: 'app.lawnchair',
+            label: 'Lawnchair',
             isSystemApp: false,
             versionCode: 10,
           ),
@@ -277,7 +276,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // SmartSpin2k, Grupetto, and Firefox are pre-selected (3), while Lawnchair is NOT pre-selected!
+      // An existing Lawnchair installation should not trigger a launcher switch.
+      expect(find.widgetWithText(Chip, 'Bike Studio'), findsNothing);
       expect(find.text('3 apps selected'), findsOneWidget);
       expect(
         find.text(
@@ -321,14 +321,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Initially 4 recommended apps pre-selected: Lawnchair, SmartSpin2k, Grupetto, Firefox
+      // Stock Peloton Home starts with Bike Studio selected.
       expect(find.text('4 apps selected'), findsOneWidget);
+      expect(find.widgetWithText(Chip, 'Bike Studio'), findsOneWidget);
+      expect(find.text('Lawnchair Launcher'), findsNothing);
 
-      // Expand Launchers and pick Bike Studio -> replaces Lawnchair (count stays 4!)
+      // Selecting Lawnchair replaces Bike Studio.
       await tester.tap(find.textContaining('Show all Launchers apps'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Bike Studio'));
+      await tester.tap(find.text('Lawnchair Launcher'));
       await tester.pumpAndSettle();
+      expect(find.widgetWithText(Chip, 'Bike Studio'), findsNothing);
+      expect(find.widgetWithText(Chip, 'Lawnchair Launcher'), findsOneWidget);
       expect(find.text('4 apps selected'), findsOneWidget);
 
       // Expand Fitness and pick QZ Peloton Bike Nightly -> count becomes 5
@@ -366,7 +370,7 @@ void main() {
       // Cached snapshot & user selections remain intact while "Refreshing…" displays
       expect(find.text('Refreshing…'), findsOneWidget);
       expect(find.text('5 apps selected'), findsOneWidget);
-      expect(find.widgetWithText(Chip, 'Bike Studio'), findsOneWidget);
+      expect(find.widgetWithText(Chip, 'Lawnchair Launcher'), findsOneWidget);
       expect(
         find.widgetWithText(Chip, 'QZ Peloton Bike+ Nightly'),
         findsOneWidget,
@@ -395,7 +399,7 @@ void main() {
 
       expect(find.text('Refreshing…'), findsNothing);
       expect(find.text('5 apps selected'), findsOneWidget);
-      expect(find.widgetWithText(Chip, 'Bike Studio'), findsOneWidget);
+      expect(find.widgetWithText(Chip, 'Lawnchair Launcher'), findsOneWidget);
       expect(
         find.widgetWithText(Chip, 'QZ Peloton Bike+ Nightly'),
         findsOneWidget,

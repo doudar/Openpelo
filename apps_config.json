@@ -132,11 +132,9 @@
     },
     "Lawnchair Launcher": {
       "category": "Launchers",
-      "recommendation_id": "lawnchair",
-      "recommendation_priority": 1,
       "url": "https://github.com/LawnchairLauncher/lawnchair/releases/download/v15.0.0-beta2/Lawnchair.15.0.0.Beta.2.apk",
       "asset_name": "Lawnchair.15.0.0.Beta.2.apk",
-      "description": "Preferred open source launcher for OpenPelo.\nRotate screen in app settings behavior-> screen rotation"
+      "description": "Open source Android launcher. For landscape mode, turn on screen rotation in Lawnchair Settings → Behavior."
     },
     "Kvaesitso": {
       "category": "Launchers",
@@ -146,6 +144,7 @@
     },
     "Bike Studio": {
       "category": "Launchers",
+      "recommendation_id": "bike-studio",
       "url": "https://api.github.com/repos/jimbasilio/bike-studio/releases/latest",
       "asset_name": "bike-studio-v0.9.7.apk",
       "asset_pattern": "bike-studio-*.apk",
@@ -239,7 +238,6 @@
     },
     "Lawnchair Launcher Gen 1": {
       "category": "Launchers",
-      "recommendation_id": "lawnchair",
       "url": "https://github.com/LawnchairLauncher/lawnchair/releases/download/1.2.0.1884/Lawnchair-1.2.0.1884.apk",
       "asset_name": "Lawnchair-1.2.0.1884.apk",
       "description": "Pixel Launcher features for Gen 1 - Lawnchair v1 (last version supporting older Android)\nRotate screen in app settings behavior-> screen rotation"

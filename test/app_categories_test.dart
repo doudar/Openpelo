@@ -22,21 +22,20 @@ void main() {
       app('Moonlight', 'moonlight', category: 'Media & streaming'),
       app('Google TTS Legacy', 'google-tts', category: 'Accessibility'),
       app('Google TTS', 'google-tts', priority: 1, category: 'Accessibility'),
-      app('Old Lawnchair', 'lawnchair', category: 'Launchers'),
-      app('Bike Studio', null, category: 'Launchers'),
+      app('Bike Studio', 'bike-studio', category: 'Launchers'),
       app('Aurora', 'aurora-store', category: 'App stores'),
       app('OpenPelo', 'openpelo', category: 'App stores'),
       app('Firefox ARM32', 'firefox', priority: 1, category: 'Browsers'),
       app('Firefox', 'firefox', priority: 2, category: 'Browsers'),
       app('Material Files', 'material-files', category: 'Files'),
-      app('New Lawnchair', 'lawnchair', priority: 1, category: 'Launchers'),
+      app('Lawnchair Launcher', null, category: 'Launchers'),
       app('AfferFree', 'afferfree'),
       app('Grupetto', 'grupetto'),
       app('SmartSpin2k', 'smartspin2k'),
     ]);
 
     expect(results.map((app) => app.name), [
-      'New Lawnchair',
+      'Bike Studio',
       'SmartSpin2k',
       'Grupetto',
       'AfferFree',
@@ -51,16 +50,31 @@ void main() {
 
   test('uses available legacy variants when modern variants are absent', () {
     final results = recommendedApps([
-      app('Old Lawnchair', 'lawnchair', category: 'Launchers'),
+      app('Lawnchair Launcher Gen 1', null, category: 'Launchers'),
       app('Google TTS Legacy', 'google-tts', category: 'Accessibility'),
       app('Firefox ESR', 'firefox', priority: 0, category: 'Browsers'),
       app('Unrelated', null),
     ]);
 
     expect(results.map((app) => app.name), [
-      'Old Lawnchair',
       'Google TTS Legacy',
       'Firefox ESR',
+    ]);
+  });
+
+  test('wizard recommends Bike Studio and keeps both Lawnchair options', () {
+    final (:recommended, :additional) = wizardCategoryApps([
+      app('Lawnchair Launcher', null, category: 'Launchers'),
+      app('Lawnchair Launcher Gen 1', null, category: 'Launchers'),
+      app('Bike Studio', 'bike-studio', category: 'Launchers'),
+      app('Kvaesitso', null, category: 'Launchers'),
+    ], 'Launchers');
+
+    expect(recommended.single.name, 'Bike Studio');
+    expect(additional.map((a) => a.name), [
+      'Lawnchair Launcher',
+      'Lawnchair Launcher Gen 1',
+      'Kvaesitso',
     ]);
   });
 
@@ -68,24 +82,14 @@ void main() {
     'wizardCategoryApps hides lower-priority fallback builds of compatible recommended apps',
     () {
       final (:recommended, :additional) = wizardCategoryApps([
-        app(
-          'Lawnchair Launcher',
-          'lawnchair',
-          priority: 1,
-          category: 'Launchers',
-        ),
-        app(
-          'Lawnchair Launcher Gen 1',
-          'lawnchair',
-          priority: 0,
-          category: 'Launchers',
-        ),
-        app('Bike Studio', null, category: 'Launchers'),
-        app('Kvaesitso', null, category: 'Launchers'),
-      ], 'Launchers');
+        app('Firefox ESR', 'firefox', category: 'Browsers'),
+        app('Firefox ARM32', 'firefox', priority: 1, category: 'Browsers'),
+        app('Firefox', 'firefox', priority: 2, category: 'Browsers'),
+        app('EinkBro', null, category: 'Browsers'),
+      ], 'Browsers');
 
-      expect(recommended.map((a) => a.name), ['Lawnchair Launcher']);
-      expect(additional.map((a) => a.name), ['Bike Studio', 'Kvaesitso']);
+      expect(recommended.single.name, 'Firefox');
+      expect(additional.single.name, 'EinkBro');
     },
   );
 

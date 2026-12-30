@@ -84,8 +84,8 @@ void main() {
   test('probe result preserves catalog classification fields', () {
     final app = AppModel.fromJson('Example', {
       'url': 'https://example.com',
-      'category': 'Launchers',
-      'recommendation_id': 'lawnchair',
+      'category': 'Browsers',
+      'recommendation_id': 'firefox',
       'recommendation_priority': 1,
     });
     final probed = app.withProbe(
@@ -93,8 +93,8 @@ void main() {
       'https://example.com/app.apk',
     );
 
-    expect(probed.category, 'Launchers');
-    expect(probed.recommendationId, 'lawnchair');
+    expect(probed.category, 'Browsers');
+    expect(probed.recommendationId, 'firefox');
     expect(probed.recommendationPriority, 1);
   });
 }

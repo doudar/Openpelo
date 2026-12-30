@@ -125,7 +125,7 @@ def render_welcome_hero_pillow(png_path: Path, scale: int = 2) -> None:
         (24, 42, "#C51F45", "Peloton"),
         (111, 42, "#1E6B9B", "SmartSpin2k"),
         (198, 42, "#188A5A", "Grupetto"),
-        (24, 106, "#3949AB", "Lawnchair"),
+        (24, 106, "#3949AB", "Bike Studio"),
         (111, 106, "#E66A00", "Moonlight"),
         (198, 106, "#5C359E", "Firefox +"),
     ]

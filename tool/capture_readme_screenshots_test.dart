@@ -201,13 +201,13 @@ void main() {
     final sources = await ConfigService().loadApps();
     // Sample versions keep the install and update actions deterministic.
     provider.availableApps = {
-      for (final name in ['Grupetto', 'Lawnchair Launcher Gen 1'])
+      for (final name in ['Bike Studio', 'Grupetto'])
         name: sources[name]!.withProbe(
           ApkMetadata(
-            minSdk: 21,
+            minSdk: name == 'Grupetto' ? 21 : 24,
             nativeAbis: [],
-            versionName: name == 'Grupetto' ? '0.0.72' : '1.2.0.1884',
-            versionCode: name == 'Grupetto' ? 72 : 1884,
+            versionName: name == 'Grupetto' ? '0.0.72' : '0.11.3',
+            versionCode: name == 'Grupetto' ? 72 : 17,
           ),
           sources[name]!.url,
         ),

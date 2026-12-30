@@ -36,7 +36,12 @@ void main() {
     expect(catalogRecommendationIds, recommendedAppIds.toSet());
     final bikeStudio = AppModel.fromJson('Bike Studio', catalog['Bike Studio']);
     expect(bikeStudio.category, 'Launchers');
-    expect(bikeStudio.recommendationId, isNull);
+    expect(bikeStudio.recommendationId, 'bike-studio');
+    for (final name in ['Lawnchair Launcher', 'Lawnchair Launcher Gen 1']) {
+      final app = AppModel.fromJson(name, catalog[name]);
+      expect(app.category, 'Launchers');
+      expect(app.recommendationId, isNull, reason: name);
+    }
     final openRide = AppModel.fromJson('OpenRide', catalog['OpenRide']);
     expect(openRide.category, 'Fitness');
     expect(openRide.recommendationId, isNull);

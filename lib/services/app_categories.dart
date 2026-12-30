@@ -1,9 +1,12 @@
 import '../models/app_model.dart';
 
+const bikeStudioPackage = 'io.github.jimbasilio.bikestudio';
+const bikeStudioRecommendationId = 'bike-studio';
+
 /// Unified setup-priority order shared by the main screen's `Recommended`
 /// filter and Guided Setup Wizard Step 3.
 const recommendedAppIds = <String>[
-  'lawnchair',
+  bikeStudioRecommendationId,
   'smartspin2k',
   'grupetto',
   'afferfree',
@@ -36,9 +39,9 @@ const wizardCategorySpecs = <WizardCategorySpec>[
     category: 'Launchers',
     title: '1. Home Screen Launcher',
     description:
-        'Classic Android home screen to switch easily between Peloton and third-party apps.',
+        'Choose one home screen for your bike or keep your current launcher. You can set it as the default after installation.',
     isSingleSelect: true,
-    recommendationIds: ['lawnchair'],
+    recommendationIds: [bikeStudioRecommendationId],
   ),
   WizardCategorySpec(
     category: 'Fitness',
@@ -124,10 +127,10 @@ List<AppModel> recommendedApps(Iterable<AppModel> compatibleApps) {
 }
 
 const defaultCatalogLauncherPackages = <String>{
+  bikeStudioPackage,
   'app.lawnchair',
   'ch.deletescape.lawnchair.plah',
   'ch.deletescape.lawnchair.ci',
-  'io.github.jimbasilio.bikestudio',
   'de.mm20.launcher2.release',
   'de.mm20.launcher2',
   'fr.neamar.kiss',

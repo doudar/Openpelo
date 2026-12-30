@@ -13,6 +13,7 @@ import 'package:openpelo/models/installed_app_model.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/services/adb_service.dart';
 import 'package:openpelo/services/apk_probe_service.dart';
+import 'package:openpelo/services/app_categories.dart';
 import 'package:openpelo/services/catalog_service.dart';
 import 'package:openpelo/services/local_packages.dart';
 import 'package:openpelo/theme/app_theme.dart';
@@ -20,6 +21,12 @@ import 'package:openpelo/widgets/wizard/wizard_step_install_finish.dart';
 
 const _validZipHeader = <int>[0x50, 0x4b, 0x03, 0x04, 0x00, 0x00];
 final _validZipSha256 = sha256.convert(_validZipHeader).toString();
+const _bikeStudio = {
+  'package': bikeStudioPackage,
+  'component': '$bikeStudioPackage/.MainActivity',
+  // Some tablets only return the package name as the app label.
+  'label': bikeStudioPackage,
+};
 
 class _LockedDirectory extends Fake implements Directory {
   _LockedDirectory(this.path);
@@ -188,6 +195,9 @@ void main() {
 
       var failFirstDownload = true;
       final adb = _Step4Adb();
+      adb.launchers
+        ..removeWhere((launcher) => launcher['package'] == 'app.lawnchair')
+        ..add(_bikeStudio);
       final probe = _Step4Probe();
       final provider = AppProvider(
         adbService: adb,
@@ -222,18 +232,18 @@ void main() {
         resolvedUrl: 'https://example.org/com.spop.poverlay.apk',
       );
       final app3 = _testApp(
-        'Lawnchair Launcher',
-        'app.lawnchair',
+        'Bike Studio',
+        bikeStudioPackage,
         category: 'Launchers',
-        recommendationId: 'lawnchair',
-        resolvedUrl: 'https://example.org/app.lawnchair.apk',
+        recommendationId: 'bike-studio',
+        resolvedUrl: 'https://example.org/$bikeStudioPackage.apk',
       );
 
       final session = WizardInstallSession(
         deviceScopeKey: bike.identityKey!,
         queuedApps: [app1, app2, app3],
         preExistingInstalledPackages: const {},
-        catalogLauncherPackages: const {'app.lawnchair'},
+        catalogLauncherPackages: defaultCatalogLauncherPackages,
       );
 
       await tester.pumpWidget(
@@ -286,6 +296,75 @@ void main() {
       expect(session.installedCount, 3);
       expect(find.text('Installed'), findsNWidgets(3));
       expect(find.text('Retry'), findsNothing);
+      expect(find.textContaining('tap Bike Status'), findsOneWidget);
+      expect(find.textContaining('Lawnchair Landscape Rotation'), findsNothing);
+      expect(adb.defaultLauncher, 'com.onepeloton.Launcher/.MainActivity');
+      final setHome = find.text('Set Bike Studio as Default Home Screen');
+      await tester.ensureVisible(setHome);
+      await tester.pumpAndSettle();
+      await tester.tap(setHome);
+      await tester.pumpAndSettle();
+      expect(adb.defaultLauncher, _bikeStudio['component']);
+      expect(
+        find.text('Bike Studio is set as your Default Home Screen.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'quick setup offers Bike Studio first unless another launcher was just installed',
+    (tester) async {
+      final adb = _Step4Adb()..launchers.add(_bikeStudio);
+      final bike = _usbBike();
+      final provider = AppProvider(adbService: adb)
+        ..devices = [bike]
+        ..selectedDevice = bike;
+      addTearDown(provider.dispose);
+
+      final lawnchair = _testApp(
+        'Lawnchair Launcher',
+        'app.lawnchair',
+        category: 'Launchers',
+      );
+      for (final choseLawnchair in [false, true]) {
+        final session = WizardInstallSession(
+          deviceScopeKey: bike.identityKey!,
+          queuedApps: [if (choseLawnchair) lawnchair],
+          preExistingInstalledPackages: const {bikeStudioPackage},
+          catalogLauncherPackages: defaultCatalogLauncherPackages,
+          initialLaunchers: adb.launchers,
+        );
+        if (choseLawnchair) {
+          session.hasBatchStarted = true;
+          session.progressByAppName[lawnchair.name] = const WizardAppProgress(
+            stage: WizardAppStage.installed,
+          );
+        }
+        await tester.pumpWidget(
+          ChangeNotifierProvider<AppProvider>.value(
+            value: provider,
+            child: MaterialApp(
+              home: Scaffold(
+                body: WizardStepInstallFinish(
+                  key: ValueKey(session),
+                  session: session,
+                  onBackToChooseApps: () {},
+                  onDone: () {},
+                  onSessionChanged: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final options = tester.widgetList<Text>(
+          find.textContaining(' as Default Home Screen'),
+        );
+        final first = choseLawnchair ? 'Lawnchair' : 'Bike Studio';
+        expect(options.first.data, 'Set $first as Default Home Screen');
+        expect(adb.defaultLauncher, 'com.onepeloton.Launcher/.MainActivity');
+      }
     },
   );
 

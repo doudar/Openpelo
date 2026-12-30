@@ -96,7 +96,7 @@ Both the main screen's `Recommended` filter (`lib/services/app_categories.dart`)
 
 | Priority Order | Catalog Category (`apps_config.json`) | Recommended App(s) (`recommendation_id`) | Plain-English Wizard Framing & "Show all" Behavior |
 | :--- | :--- | :--- | :--- |
-| **1** | `Launchers` | **Lawnchair** (`lawnchair` — auto-picks modern vs Gen 1) | Classic Android home screen to switch between Peloton and 3rd-party apps. *Note: **Bike Studio** stays in `Launchers` without a `recommendation_id` and appears under "Show all Launchers" alongside Kvaesitso and KISS.* |
+| **1** | `Launchers` | **Bike Studio** (`bike-studio`) | Landscape home screen for Peloton bikes. *"Show all Launchers apps" reveals compatible Lawnchair builds, Kvaesitso and KISS.* |
 | **2** | `Fitness` | **SmartSpin2k** (`smartspin2k`), **Grupetto** (`grupetto`), **AfferFree** (`afferfree`) | SmartSpin2k companion config/ERG app, Grupetto BLE FTMS metrics/overlay, and AfferFree metrics service. *"Show all Fitness apps" reveals OpenRide, Gregario, and QZ builds.* |
 | **3** | `Accessibility` | **Google Text-to-Speech** (`google-tts` — auto-picks ARM64 vs Legacy ARM) | Recommended optional speech engine enabling spoken voice coaching in the SmartSpin2k companion app. |
 | **4** | `App stores` | **OpenPelo** (`openpelo` — *new ID*), **Aurora Store** (`aurora-store`) | On-device app stores to update or install apps directly from the tablet later. *"Show all App stores" reveals F-Droid and Obtainium.* |
@@ -107,7 +107,7 @@ Both the main screen's `Recommended` filter (`lib/services/app_categories.dart`)
 #### Selection Mechanics & Safety Rules
 - **Pre-selection (Opt-out Essentials):** Compatible recommended apps that are **not yet installed** on the connected tablet start pre-selected so a typical user can review, adjust if desired, and click **Install** immediately.
 - **"Show all [Category] apps (N)" Expander:** Each category card initially shows only its recommended app(s) (plus any non-recommended app the user checks) with an inline toggle to expand the full compatible catalog for that category.
-- **Single-Select Launchers:** The `Launchers` category uses radio-style single-selection (plus a *"None / Keep current launcher"* option). Expanding *"Show all Launchers"* and selecting **Bike Studio** automatically deselects **Lawnchair**, preventing accidental dual-launcher installs. (If a custom launcher is already installed, default selection in `Launchers` starts on *"Keep current"* unless the user picks another.)
+- **Single-select launchers** — Preselect **Bike Studio** when compatible and available. Start with *"None / Keep current launcher"* when a custom launcher is already installed or Bike Studio is unavailable. Choosing **Lawnchair** or another alternative replaces the current selection.
 - **Additive-Only for Installed Apps:**
   - Apps already installed and up to date display an **`Installed`** badge and are excluded from the install queue.
   - Unchecking an app **never** uninstalls an existing app from the tablet.
@@ -129,15 +129,16 @@ Both the main screen's `Recommended` filter (`lib/services/app_categories.dart`)
 Once installation completes (or immediately if 0 installs were queued), presents three concise finish cards:
 
 1. **Set Default Home Screen (One-Click ADB Action):**
-   - Shown when a custom launcher (e.g., Lawnchair or Bike Studio) was just installed or is detected on the device (`provider.getInstalledLaunchers()`).
-   - Provides a one-click **`Set [Launcher] as Default Home Screen`** button using `provider.setDefaultLauncher(component)` with verified confirmation state, alongside a brief note explaining that the Peloton app remains accessible as a normal app tile and Peloton Home can be restored anytime from `Tools → Set Default Launcher`.
+   - Show the launcher just installed first. Otherwise, offer Bike Studio first when it is among the installed launchers detected by `provider.getInstalledLaunchers()`.
+   - Change the default only when the user clicks **`Set [Launcher] as Default Home Screen`**. Call `provider.setDefaultLauncher(component)`, verify the result and explain how to restore Peloton Home from `Tools → Set Default Launcher`.
 
 2. **Enable Wireless Connection (Optional One-Click Action):**
    - Offers **`Enable Wi-Fi ADB over USB`** (using `enableDeveloperSettings` / `Pair using USB` via `WirelessConnectionManager`) so the user can unplug their USB data cable and reconnect wirelessly in future OpenPelo sessions.
 
 3. **Tailored "Next Steps on Your Peloton" Checklist:**
    - Dynamically renders concise on-bike follow-ups **only** for apps installed during the session or present on the bike:
-     - **Lawnchair:** Open Lawnchair `Settings → Behavior` and enable screen rotation so the home screen displays in landscape.
+     - In **Bike Studio**, tap **Bike Status** to check setup and **Updates** to check for new app versions.
+     - In **Lawnchair**, open `Settings → Behavior` and enable screen rotation so the home screen displays in landscape.
      - **Grupetto & SmartSpin2k:** Open Grupetto (`Device Settings → Apps → Grupetto` or from your new launcher) and enable **Bluetooth FTMS (BLE TX)**; in the SmartSpin2k Companion app go to `Settings → Bluetooth → Saved Power Meter` to scan and save `Grupetto FTMS`, then pair SmartSpin2k in Zwift.
      - **Google Text-to-Speech:** Open Android `Settings → Accessibility / Text-to-speech output`, select **Google Text-to-speech Engine**, and download a voice for SmartSpin2k voice coaching.
      - **AfferFree:** Open AfferFree once on the tablet so it registers automatic startup on boot.
@@ -172,6 +173,6 @@ Once installation completes (or immediately if 0 installs were queued), presents
 - [ ] Subsequent launches open directly to `HomeScreen`, with `Guided Setup` accessible anytime from both the `AppBar` and `_DeviceRail` (replacing the old text-only `Setup guide` popup).
 - [ ] Re-opening `Guided Setup` when a device is already connected jumps directly to Step 3 (`Choose Your Apps`) while allowing navigation back to Steps 1–2 via the top stepper.
 - [ ] Steps 1 & 2 display bundled WebP diagrams, Peloton screenshots, and looping UI clips, plus live 3-stage `UsbDiagnosticsService` connection checks, Wi-Fi ADB fallback, and a troubleshooting drawer.
-- [ ] `apps_config.json` and `lib/services/app_categories.dart` share a single unified recommendation list (`lawnchair`, `smartspin2k`, `grupetto`, `afferfree`, `google-tts`, `openpelo`, `aurora-store`, `firefox`, `material-files`, `moonlight`), excluding `Bike Studio` from `recommendedAppIds` while keeping it discoverable under *"Show all Launchers"*.
+- [ ] `apps_config.json` and `lib/services/app_categories.dart` share one recommendation list (`bike-studio`, `smartspin2k`, `grupetto`, `afferfree`, `google-tts`, `openpelo`, `aurora-store`, `firefox`, `material-files`, `moonlight`). Both Lawnchair builds remain optional under *"Show all Launchers apps"* when compatible.
 - [ ] Step 3 displays all 7 categories in setup-priority order on one screen, pre-selects missing compatible recommended apps, enforces single-select in `Launchers`, badges already-installed apps without ever uninstalling on uncheck, and provides a sticky install summary bar.
 - [ ] Step 4 shows clean per-app download/install progress and concludes with one-click `Set Default Launcher`, one-click `Enable Wi-Fi ADB`, and a dynamically filtered *"Next Steps on Your Peloton"* checklist with blog and video links.
