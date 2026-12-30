@@ -124,6 +124,12 @@ a pairing code, follow these steps.
    or choose **Done** to return.
 
 For a previously paired device, select its blue **Available** tile to reconnect.
+If the tile says **Unauthorized**, unlock the device and approve **Allow USB
+debugging?** only if you recognize the computer. This prompt can appear over
+Wi-Fi. If it doesn't appear, check **Developer options → USB debugging** or
+pair again through **Wireless debugging**. The tile turns green after ADB
+confirms the connection.
+
 If the tablet is missing, choose **Scan again**. **Setup guide** walks you
 through the tablet settings.
 

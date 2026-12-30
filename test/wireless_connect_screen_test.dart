@@ -27,6 +27,7 @@ class _WirelessAdb extends AdbService {
   List<Map<String, String>>? afterPairing;
   List<DeviceModel> connected = [];
   bool timeout = false;
+  String status = 'device';
 
   @override
   Future<List<Map<String, String>>> getMdnsServices() async => [...services];
@@ -62,7 +63,7 @@ class _WirelessAdb extends AdbService {
         port: port,
         name: 'Peloton Bike',
         transport: 'wifi',
-        status: 'device',
+        status: status,
       ),
     ];
   }
@@ -140,6 +141,53 @@ void main() {
     expect(adb.operations, ['connect $_ip:5555']);
     expect(find.text('Connected'), findsOneWidget);
   });
+
+  testWidgets(
+    'Wi-Fi shows the approval prompt until ADB authorizes the device',
+    (tester) async {
+      await open(tester, [legacy]);
+      adb.status = 'unauthorized';
+      await tap(tester, 'Available');
+      expect(find.text('Unauthorized'), findsOneWidget);
+      expect(find.text('Approval needed on $_ip'), findsOneWidget);
+      expect(find.textContaining('Allow USB debugging'), findsOneWidget);
+      expect(find.textContaining('Developer options'), findsOneWidget);
+      expect(find.textContaining('Connected to $_ip'), findsNothing);
+      expect(find.text('Connected'), findsNothing);
+      expect(find.text('Enter manually'), findsOneWidget);
+
+      // The advertisement is unchanged. Only ADB knows the approval changed.
+      adb.connected = [
+        DeviceModel(
+          serial: '$_ip:5555',
+          ip: _ip,
+          port: '5555',
+          name: 'Peloton Bike',
+          transport: 'wifi',
+          status: 'device',
+        ),
+      ];
+      await tap(tester, 'Scan again');
+      expect(find.text('Unauthorized'), findsNothing);
+      expect(find.textContaining('Allow USB debugging'), findsNothing);
+      expect(find.text('Connected'), findsOneWidget);
+      expect(adb.operations, ['connect $_ip:5555']);
+
+      adb.connected = [
+        DeviceModel(
+          serial: '$_ip:5555',
+          ip: _ip,
+          port: '5555',
+          transport: 'wifi',
+          status: 'offline',
+        ),
+      ];
+      await tap(tester, 'Scan again');
+      expect(find.text('Connected'), findsNothing);
+      expect(find.textContaining('Connected to $_ip'), findsNothing);
+      expect(find.text('Offline'), findsOneWidget);
+    },
+  );
 
   testWidgets('after pairing, discovers the connection port for the same IP', (
     tester,

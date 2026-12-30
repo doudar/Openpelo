@@ -170,7 +170,14 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
         }
       }
       if (!mounted) return;
-      _message = message;
+      // The live tiles and approval notice replace one-off results as ADB
+      // changes state, including when the user approves on the other device.
+      final showingApproval =
+          message.endsWith(AppProvider.wirelessApprovalHelp) &&
+          _tiles(provider).any((d) => d.ip == ip && d.unauthorized);
+      _message = message.startsWith('Connected to ') || showingApproval
+          ? null
+          : message;
     } finally {
       if (mounted) setState(() => _connecting = null);
     }
@@ -325,14 +332,24 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
     }
   }
 
+  List<WirelessDevice> _tiles(AppProvider provider) =>
+      WirelessDevice.fromServices(
+        [..._services, ..._legacy],
+        connected: [
+          ...provider.devices,
+          ...provider.unavailableWirelessDevices,
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
     final busy = provider.isBusy || _connecting != null;
-    final devices = WirelessDevice.fromServices([
-      ..._services,
-      ..._legacy,
-    ], connected: provider.devices);
+    final devices = _tiles(provider);
+    final unauthorized = devices
+        .where((device) => device.unauthorized)
+        .map((device) => device.ip)
+        .toList();
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
@@ -385,6 +402,8 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
                 const SizedBox(height: 20),
                 if (_connecting != null || _message != null)
                   _ConnectionStatus(connecting: _connecting, message: _message),
+                if (_connecting == null && unauthorized.isNotEmpty)
+                  _ApprovalNotice(addresses: unauthorized),
                 if (devices.isEmpty && !_scanning)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 16),
@@ -457,7 +476,6 @@ class _DeviceTile extends StatelessWidget {
     final theme = Theme.of(context);
     final manual = device == null;
     final connected = device?.connected != null;
-    final pairing = device?.offersPairing == true;
     final (background, border, ink) = manual
         ? (Colors.white, theme.colorScheme.outline, theme.colorScheme.secondary)
         : connected
@@ -471,20 +489,23 @@ class _DeviceTile extends StatelessWidget {
             const Color(0xff94bff2),
             const Color(0xff15589b),
           );
-    final status = manual
-        ? 'Manual setup'
-        : connected
-        ? 'Connected'
-        : pairing
-        ? 'Ready to pair'
-        : 'Available';
-    final icon = manual
-        ? Icons.add
-        : connected
-        ? Icons.check_circle_outline
-        : pairing
-        ? Icons.pin_outlined
-        : Icons.wifi;
+    final (status, icon) = switch (device) {
+      null => ('Manual setup', Icons.add),
+      WirelessDevice(connected: != null) => (
+        'Connected',
+        Icons.check_circle_outline,
+      ),
+      WirelessDevice(offersPairing: true) => (
+        'Ready to pair',
+        Icons.pin_outlined,
+      ),
+      WirelessDevice(unauthorized: true) => (
+        'Unauthorized',
+        Icons.lock_outline,
+      ),
+      WirelessDevice(offline: true) => ('Offline', Icons.wifi_off),
+      _ => ('Available', Icons.wifi),
+    };
     return Material(
       color: background,
       shape: RoundedRectangleBorder(
@@ -535,6 +556,53 @@ class _DeviceTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ApprovalNotice extends StatelessWidget {
+  const _ApprovalNotice({required this.addresses});
+
+  final List<String> addresses;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.tertiaryContainer,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.lock_outline,
+              color: theme.colorScheme.onTertiaryContainer,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Approval needed on ${addresses.join(', ')}',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(AppProvider.wirelessApprovalHelp),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

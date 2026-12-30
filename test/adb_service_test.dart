@@ -238,6 +238,30 @@ void main() {
     },
   );
   test(
+    'unavailable Wi-Fi rows retain their status without shell commands',
+    () async {
+      final adb = InstallAdb([
+        ProcessResult(
+          1,
+          0,
+          'List of devices attached\r\n'
+              '192.0.2.1:5555\tunauthorized\r\n'
+              '192.0.2.2:34567\toffline\r\n'
+              'usb123\tunauthorized\r\n',
+          '',
+        ),
+      ]);
+      final devices = await adb.getConnectedDevices();
+      expect(devices.map((d) => (d.ip, d.port, d.status)), [
+        ('192.0.2.1', '5555', 'unauthorized'),
+        ('192.0.2.2', '34567', 'offline'),
+      ]);
+      expect(adb.commands, [
+        ['devices'],
+      ]);
+    },
+  );
+  test(
     'parses mDNS names containing spaces and ignores device-list headers',
     () {
       expect(parseAdbDeviceEntry('adb-123 (2)._adb-tls-connect._tcp\tdevice'), (

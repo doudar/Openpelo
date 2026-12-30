@@ -34,6 +34,16 @@ void main() {
     port: '5555',
     name: 'Peloton Bike',
   );
+  final unauthorized = DeviceModel(
+    serial: '$_ip:5555',
+    status: 'unauthorized',
+    transport: 'wifi',
+  );
+  final offline = DeviceModel(
+    serial: '$_ip:36329',
+    status: 'offline',
+    transport: 'wifi',
+  );
 
   test('merges repeats and prefers the TLS port regardless of order', () {
     for (final records in [
@@ -104,7 +114,7 @@ void main() {
   });
 
   test(
-    'sorts available pairing first and omits USB and offline transports',
+    'sorts pairing first and omits USB and unresolvable offline transports',
     () {
       final tiles = WirelessDevice.fromServices(
         [
@@ -137,5 +147,86 @@ void main() {
     );
     expect(tiles.map((d) => d.ip), [_ip, '']);
     expect(tiles.map((d) => d.title), ['Peloton Bike', 'Bike (2)']);
+  });
+
+  test(
+    'shows unavailable Wi-Fi endpoints for retry without selecting them',
+    () {
+      for (final row in [unauthorized, offline]) {
+        final tile = WirelessDevice.fromServices([], connected: [row]).single;
+        expect(tile.ip, _ip);
+        expect(tile.connected, isNull);
+        expect(tile.unauthorized, row.status == 'unauthorized');
+        expect(tile.offline, row.status == 'offline');
+        expect(tile.connectionPort, row.serial.split(':').last);
+      }
+    },
+  );
+
+  test('a working transport wins over unavailable ports in either order', () {
+    for (final active in [
+      [mdns, unauthorized, offline],
+      [offline, unauthorized, mdns],
+    ]) {
+      final tile = WirelessDevice.fromServices([tls], connected: active).single;
+      expect(tile.connected, same(mdns));
+      expect(tile.unauthorized, isFalse);
+      expect(tile.offline, isFalse);
+    }
+  });
+
+  test('prefers the advertised port and its status over stale ADB rows', () {
+    final active = [offline, unauthorized];
+    final tile = WirelessDevice.fromServices([
+      legacy,
+      tls,
+      pairing,
+    ], connected: active).single;
+    expect(tile.connected, isNull);
+    expect(tile.connectionPort, '36329');
+    expect(tile.pairingPort, '36237');
+    expect(tile.offline, isTrue);
+    expect(tile.unauthorized, isFalse);
+    expect(
+      WirelessDevice.fromServices([], connected: active).single.connectionPort,
+      isNull,
+    );
+  });
+
+  test('never reuses an old endpoint as a new pairing connection port', () {
+    for (final services in [
+      [pairing],
+      [
+        pairing,
+        {'ip': _ip, 'port': '5555'},
+      ],
+    ]) {
+      final tile = WirelessDevice.fromServices(
+        services,
+        connected: [unauthorized],
+      ).single;
+      expect(tile.unauthorized, isTrue);
+      expect(tile.pairingPort, '36237');
+      expect(tile.connectionPort, isNull);
+    }
+  });
+
+  test('ignores invalid and non-Wi-Fi ADB rows', () {
+    final tiles = WirelessDevice.fromServices(
+      [],
+      connected: [
+        for (final (serial, status, transport) in [
+          ('', 'device', 'wifi'),
+          ('unknown', 'device', 'wifi'),
+          ('$_ip:5555', 'unknown', 'wifi'),
+          ('$_ip:5555', 'offline', 'usb'),
+          ('$_ip:65536', 'offline', 'wifi'),
+          ('192.0.2.300:5555', 'unauthorized', 'wifi'),
+          (_tlsSerial, 'unauthorized', 'wifi'),
+        ])
+          DeviceModel(serial: serial, status: status, transport: transport),
+      ],
+    );
+    expect(tiles, isEmpty);
   });
 }

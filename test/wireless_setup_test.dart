@@ -158,15 +158,85 @@ void main() {
     manufacturer: 'Peloton',
     hardwareSerial: 'tablet-1',
   );
-  DeviceModel wifi(String hardwareSerial) => DeviceModel(
-    serial: '192.0.2.1:5555',
+  DeviceModel wifi(
+    String hardwareSerial, {
+    String ip = '192.0.2.1',
+    String port = '5555',
+    String status = 'device',
+  }) => DeviceModel(
+    serial: '$ip:$port',
     transport: 'wifi',
-    ip: '192.0.2.1',
-    port: '5555',
-    status: 'device',
+    ip: ip,
+    port: port,
+    status: status,
     manufacturer: 'Peloton',
     hardwareSerial: hardwareSerial,
   );
+
+  const endpoint = '192.0.2.1:5555';
+  Future<String> connect(WidgetTester tester) async {
+    final result = provider.connectWireless('192.0.2.1', '', '', '5555');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    return result;
+  }
+
+  void expectUnauthorized(String message) {
+    expect(message, startsWith('Wireless connection failed'));
+    expect(message, contains(endpoint));
+    expect(message.toLowerCase(), contains('unauthorized'));
+    expect(message, contains('Allow USB debugging'));
+    expect(message, contains('Developer options'));
+  }
+
+  testWidgets('an unauthorized target is unavailable until approved', (
+    tester,
+  ) async {
+    final blocked = wifi('tablet-1', status: 'unauthorized');
+    adb.detected = [blocked];
+    expectUnauthorized(await connect(tester));
+    expect(provider.devices, isEmpty);
+    expect(provider.selectedDevice, isNull);
+    expect(provider.unavailableWirelessDevices, [blocked]);
+
+    final approved = wifi('tablet-1');
+    adb.detected = [approved];
+    expect(await connect(tester), 'Connected to $endpoint.');
+    expect(provider.devices, [approved]);
+    expect(provider.selectedDevice, approved);
+    expect(provider.unavailableWirelessDevices, isEmpty);
+  });
+
+  testWidgets('ADB authentication failure explains how to approve the PC', (
+    tester,
+  ) async {
+    adb.wirelessError = AdbCommandException([
+      'connect',
+      endpoint,
+    ], ProcessResult(1, 0, 'failed to authenticate to $endpoint', ''));
+    expectUnauthorized(await connect(tester));
+    expect(provider.devices, isEmpty);
+    expect(provider.selectedDevice, isNull);
+  });
+
+  for (final state in ['offline', 'missing']) {
+    testWidgets('other online endpoints cannot confirm the $state target', (
+      tester,
+    ) async {
+      final otherPort = wifi('tablet-1', port: '44000');
+      final otherIp = wifi('tablet-2', ip: '192.0.2.2');
+      final unavailable = [
+        if (state == 'offline') wifi('tablet-1', status: 'offline'),
+      ];
+      adb.detected = [...unavailable, otherPort, otherIp];
+      final result = await connect(tester);
+      expect(result, startsWith('Wireless connection failed'));
+      expect(result, contains(endpoint));
+      expect(provider.devices, unorderedEquals([otherPort, otherIp]));
+      expect(provider.selectedDevice, anyOf(otherPort, otherIp));
+      expect(provider.unavailableWirelessDevices, unavailable);
+    });
+  }
 
   testWidgets('USB handoff reads the IP before restarting the target daemon', (
     tester,

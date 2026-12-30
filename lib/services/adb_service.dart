@@ -242,6 +242,8 @@ class AdbService {
     return args;
   }
 
+  /// ADB transports, including Wi-Fi endpoints awaiting authorization or
+  /// offline. Only rows with status 'device' can be used for commands.
   Future<List<DeviceModel>> getConnectedDevices() async {
     if (_usesDartClient) {
       if (_connectedIp != null) {
@@ -311,9 +313,6 @@ class AdbService {
         final serial = entry.$1;
         final status = entry.$2;
 
-        if (status != 'device') continue;
-        connectedSerials.add(serial);
-
         String transport = serial.contains('._adb-tls-connect._tcp')
             ? 'wifi'
             : 'usb';
@@ -326,6 +325,22 @@ class AdbService {
           ip = hostParts[0];
           port = hostParts.length > 1 ? hostParts[1] : null;
         }
+
+        if (status != 'device') {
+          if (transport == 'wifi') {
+            devices.add(
+              DeviceModel(
+                serial: serial,
+                status: status,
+                transport: transport,
+                ip: ip,
+                port: port,
+              ),
+            );
+          }
+          continue;
+        }
+        connectedSerials.add(serial);
 
         // Read all stable device capabilities in one shell command. A failed
         // metadata read does not hide an otherwise connected device or invent
