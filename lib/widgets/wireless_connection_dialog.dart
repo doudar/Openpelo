@@ -41,6 +41,8 @@ class _WirelessConnectionDialogState extends State<WirelessConnectionDialog> {
   bool get _pairing =>
       !widget.manual || _pairingPort.isNotEmpty || _code.isNotEmpty;
 
+  bool get _pairOnly => widget.manual && _pairing && _connectionPort.isEmpty;
+
   String? _validateAddress(String? value) {
     final host = value?.trim() ?? '';
     if (InternetAddress.tryParse(host)?.type == InternetAddressType.IPv4) {
@@ -85,12 +87,28 @@ class _WirelessConnectionDialogState extends State<WirelessConnectionDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final name = widget.deviceName?.trim() ?? '';
+    final hintStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+
+    Widget portHint(IconData icon, String text) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: hintStyle)),
+        ],
+      ),
+    );
+
     return AlertDialog(
       scrollable: true,
       insetPadding: const EdgeInsets.all(16),
       title: Text(widget.manual ? 'Manual connection' : 'Pair device'),
       content: SizedBox(
-        width: 360,
+        width: widget.manual ? 440 : 360,
         child: Form(
           key: _form,
           autovalidateMode: _submitted
@@ -102,14 +120,15 @@ class _WirelessConnectionDialogState extends State<WirelessConnectionDialog> {
             children: [
               if (widget.manual) ...[
                 const Text(
-                  'For a new pairing, enter the port and code from the pairing '
-                  'dialog. Leave both blank to reconnect.',
+                  'Leave Pairing Port and Pairing Code blank to reconnect.',
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   initialValue: widget.ip,
                   decoration: const InputDecoration(
                     labelText: 'IP Address',
+                    helperText: 'Use the tablet’s address before the colon.',
+                    helperMaxLines: 3,
                     errorMaxLines: 3,
                   ),
                   autofocus: _ip.isEmpty,
@@ -119,7 +138,16 @@ class _WirelessConnectionDialogState extends State<WirelessConnectionDialog> {
                   onChanged: (value) => _ip = value.trim(),
                   validator: _validateAddress,
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 18),
+                Text('New pairing', style: theme.textTheme.titleSmall),
+                const SizedBox(height: 4),
+                Text(
+                  'Open Wireless debugging → Pair device with pairing code. '
+                  'The number after the colon is the pairing port. '
+                  'Use the six-digit code from the same pop-up.',
+                  style: hintStyle,
+                ),
+                const SizedBox(height: 12),
                 TextFormField(
                   initialValue: widget.pairingPort,
                   decoration: const InputDecoration(
@@ -128,7 +156,8 @@ class _WirelessConnectionDialogState extends State<WirelessConnectionDialog> {
                   ),
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.next,
-                  onChanged: (value) => _pairingPort = value.trim(),
+                  onChanged: (value) =>
+                      setState(() => _pairingPort = value.trim()),
                   validator: (_) =>
                       _validatePort(_pairingPort, optional: !_pairing),
                 ),
@@ -161,30 +190,41 @@ class _WirelessConnectionDialogState extends State<WirelessConnectionDialog> {
                     ? TextInputAction.next
                     : TextInputAction.done,
                 onFieldSubmitted: widget.manual ? null : (_) => _submit(),
-                onChanged: (value) => _code = value.trim(),
+                onChanged: (value) => setState(() => _code = value.trim()),
                 validator: (_) =>
                     !_pairing || RegExp(r'^[0-9]{6}$').hasMatch(_code)
                     ? null
                     : 'Enter the six-digit pairing code.',
               ),
               if (widget.manual) ...[
-                const SizedBox(height: 14),
+                const Divider(height: 32),
                 TextFormField(
                   initialValue: widget.connectionPort,
                   decoration: const InputDecoration(
                     labelText: 'Connection Port',
                     errorMaxLines: 2,
-                    helperText:
-                        'Use the Wireless debugging port or 5555 after '
-                        'USB setup. Leave blank to pair first.',
-                    helperMaxLines: 4,
                   ),
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: (_) => _submit(),
-                  onChanged: (value) => _connectionPort = value.trim(),
-                  validator: (_) =>
-                      _validatePort(_connectionPort, optional: _pairing),
+                  onChanged: (value) =>
+                      setState(() => _connectionPort = value.trim()),
+                  validator: (_) => !_pairing && _connectionPort.isEmpty
+                      ? 'Enter the connection port to reconnect.'
+                      : _validatePort(_connectionPort, optional: _pairing),
+                ),
+                portHint(
+                  Icons.wifi,
+                  'On the main Wireless debugging screen, use the number '
+                  'after the colon in “IP address & port”.',
+                ),
+                portHint(
+                  Icons.usb,
+                  'Use 5555 after setup with “Pair using USB”.',
+                ),
+                portHint(
+                  Icons.schedule,
+                  'Leave Connection Port blank only to pair now and connect later.',
                 ),
               ],
             ],
@@ -196,7 +236,10 @@ class _WirelessConnectionDialogState extends State<WirelessConnectionDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('Connect')),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(_pairOnly ? 'Pair only' : 'Connect'),
+        ),
       ],
     );
   }

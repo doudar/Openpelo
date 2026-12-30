@@ -145,9 +145,13 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
         onPaired: () => paired = true,
       );
       if (!mounted) return;
-      // Some tablets only publish the Wireless debugging port after pairing.
-      // Keep a manual pair-only submission pair-only.
-      if (paired && !manual && details.connectionPort.isEmpty) {
+      if (paired && manual && details.connectionPort.isEmpty) {
+        message =
+            'Paired with $ip. To connect, choose Enter manually and use '
+            'the IP address and port from the main Wireless debugging screen. '
+            'Leave both pairing fields blank.';
+      } else if (paired && details.connectionPort.isEmpty) {
+        // Some tablets only publish the Wireless debugging port after pairing.
         await _pendingScan;
         if (!mounted) return;
         await _scan();

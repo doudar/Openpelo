@@ -197,4 +197,57 @@ void main() {
     expect(adb.operations, ['scan 5555', 'connect $_ip:5555']);
     expect(find.text('Connected'), findsOneWidget);
   });
+
+  testWidgets('manual setup explains both ports and supports pairing only', (
+    tester,
+  ) async {
+    await open(tester, []);
+    await tap(tester, 'Enter manually');
+    final dialog = find.byType(AlertDialog);
+    for (final hint in [
+      'Leave Pairing Port and Pairing Code blank',
+      'Pair device with pairing code',
+      'number after the colon is the pairing port',
+      'main Wireless debugging screen',
+      'Use 5555',
+      'Pair using USB',
+      'pair now and connect later',
+    ]) {
+      expect(
+        find.descendant(of: dialog, matching: find.textContaining(hint)),
+        findsOneWidget,
+      );
+    }
+
+    await tester.enterText(find.widgetWithText(TextField, 'IP Address'), _ip);
+    await tap(tester, 'Connect');
+    expect(
+      find.text('Enter the connection port to reconnect.'),
+      findsOneWidget,
+    );
+    expect(adb.operations, isEmpty);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Pairing Port'),
+      '33000',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Pairing Code'),
+      '012345',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pair only'), findsOneWidget);
+    final port = find.widgetWithText(TextField, 'Connection Port');
+    await tester.enterText(port, '44000');
+    await tester.pumpAndSettle();
+    expect(find.text('Connect'), findsOneWidget);
+    await tester.enterText(port, '');
+    await tester.pumpAndSettle();
+    await tap(tester, 'Pair only');
+    expect(adb.operations, ['pair $_ip:33000 012345']);
+    expect(
+      find.textContaining('Leave both pairing fields blank'),
+      findsOneWidget,
+    );
+  });
 }

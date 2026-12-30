@@ -127,11 +127,16 @@ For a previously paired device, select its blue **Available** tile to reconnect.
 If the tablet is missing, choose **Scan again**. **Setup guide** walks you
 through the tablet settings.
 
-If your network blocks discovery, choose **Enter manually**. Use the IP address
-and connection port from the tablet’s main **Wireless debugging** screen. For
-a new pairing, also enter the pairing port and six-digit code from the pairing
-dialog. The two ports usually differ. For a reconnect, leave both pairing
-fields blank.
+If your network blocks discovery, choose **Enter manually**. On the tablet’s
+main **Wireless debugging** screen, look for **IP address & port**. The IP
+address comes before the colon and the **Connection Port** comes after it.
+Use **5555** for the connection port if you set up Wi-Fi with **Pair using USB**.
+
+For a new pairing, open **Pair device with pairing code**. The number after
+the colon in that pop-up is the **Pairing Port**. Enter the six-digit
+**Pairing Code** from the same pop-up. To pair now and connect later, leave
+**Connection Port** blank and select **Pair only**. To reconnect, enter just
+the IP address and connection port and leave both pairing fields blank.
 
 ### Set up WiFi through USB
 
