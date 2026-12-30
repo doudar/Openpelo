@@ -255,6 +255,55 @@ void main() {
       expect(parseAdbDeviceEntry('List of devices attached'), isNull);
     },
   );
+  group('desktop mDNS discovery', () {
+    test('keeps spaced names and all service types for a tablet', () async {
+      const output =
+          'List of discovered mdns services\r\n'
+          'adb-Bike (2)\t_adb-tls-pairing._tcp\t192.0.2.1:36237\r\n'
+          'adb-Bike (2)   _adb-tls-connect._tcp.   192.0.2.1:36329\r\n'
+          'adb-Bike\t_adb._tcp.local\t192.0.2.1:5555\r\n';
+      final adb = InstallAdb([ProcessResult(1, 0, output, '')]);
+      expect(await adb.getMdnsServices(), [
+        {
+          'name': 'adb-Bike (2)',
+          'type': '_adb-tls-pairing._tcp',
+          'ip': '192.0.2.1',
+          'port': '36237',
+        },
+        {
+          'name': 'adb-Bike (2)',
+          'type': '_adb-tls-connect._tcp.',
+          'ip': '192.0.2.1',
+          'port': '36329',
+        },
+        {
+          'name': 'adb-Bike',
+          'type': '_adb._tcp.local',
+          'ip': '192.0.2.1',
+          'port': '5555',
+        },
+      ]);
+      expect(adb.commands.single, ['mdns', 'services']);
+    });
+
+    test('ignores malformed services and invalid IPv4 endpoints', () {
+      const output = '''
+_adb._tcp 192.0.2.1:5555
+speaker _other._tcp 192.0.2.1:5555
+adb-test _adb._tcp [fe80::1]:5555
+adb-test _adb._tcp 192.0.2.256:5555
+adb-test _adb._tcp 192.0.2:5555
+adb-test _adb._tcp 192.0.2.1
+adb-test _adb._tcp 192.0.2.1:0
+adb-test _adb._tcp 192.0.2.1:65536
+adb-test _adb._tcp 192.0.2.1:abc
+adb-test _adb._tcp 192.0.2.1:5555:5555
+adb-test _adb._tcp 192.0.2.1:65535
+''';
+      expect(parseAdbMdnsServices(output).single['port'], '65535');
+    });
+  });
+
   group('parsePlatformToolsRevision', () {
     test('reads the package revision', () {
       const properties = '''

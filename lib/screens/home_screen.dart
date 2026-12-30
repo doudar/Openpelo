@@ -525,14 +525,17 @@ class _DeviceRail extends StatelessWidget {
                   icon: const Icon(Icons.usb, size: 18),
                   label: const Text('Connect USB'),
                 ),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const WirelessConnectScreen(),
+              Tooltip(
+                message: 'Connect a device over Wi-Fi',
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const WirelessConnectScreen(),
+                    ),
                   ),
+                  icon: const Icon(Icons.wifi_outlined, size: 18),
+                  label: const Text('New Wi-Fi'),
                 ),
-                icon: const Icon(Icons.wifi_outlined, size: 18),
-                label: const Text('Wi-Fi ADB'),
               ),
             ],
           ),
@@ -1304,7 +1307,7 @@ void _showDeveloperOptionsDialog(BuildContext context, AppProvider provider) {
               subtitle: Text(
                 supportsPairing
                     ? 'Adds the quick settings tile and requests wireless debugging on Android 11 or later.'
-                    : 'For Android 10 or earlier, use Wi-Fi ADB → Pair using USB.',
+                    : 'For Android 10 or earlier, use New Wi-Fi → Pair using USB.',
               ),
               controlAffinity: ListTileControlAffinity.leading,
               dense: true,

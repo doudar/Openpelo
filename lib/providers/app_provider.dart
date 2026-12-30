@@ -1786,6 +1786,24 @@ class AppProvider with ChangeNotifier {
     }
   }
 
+  static bool _isWirelessTimeout(Object error) {
+    if (error is TimeoutException) return true;
+    if (error is! AdbCommandException ||
+        !const {'pair', 'connect'}.contains(error.args.firstOrNull)) {
+      return false;
+    }
+    final output = '${error.result.stderr}\n${error.result.stdout}'
+        .toLowerCase();
+    // Windows ADB can report only this protocol fault when the pairing
+    // socket times out. The server log contains the underlying Winsock error.
+    return output.contains(
+          "protocol fault (couldn't read status message): no error",
+        ) ||
+        output.contains('(10060)') ||
+        output.contains('timed out') ||
+        output.contains('connection timeout');
+  }
+
   Future<String> connectWireless(
     String ip,
     String port,
@@ -1836,6 +1854,11 @@ class AppProvider with ChangeNotifier {
       return 'Connected to $ip:$connectionPort.';
     } catch (e) {
       _onLog("Wireless connection failed: $e", 'error');
+      if (_isWirelessTimeout(e)) {
+        return 'Wireless connection failed: Turn Wi-Fi off and back on in '
+            'your Peloton’s settings. If pairing, reopen the pairing dialog '
+            'for a new code. Then scan again.';
+      }
       return 'Wireless connection failed: $e';
     } finally {
       _setBusy(false);
