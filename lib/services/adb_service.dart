@@ -1730,7 +1730,10 @@ class AdbService {
       return;
     }
 
-    final result = await runAdbCommand(['connect', '$ip:$port']);
+    final result = await runAdbCommand([
+      'connect',
+      '$ip:$port',
+    ], timeout: const Duration(seconds: 10));
     final output = '${result.stdout}\n${result.stderr}'.toLowerCase();
     if (!output
         .split('\n')

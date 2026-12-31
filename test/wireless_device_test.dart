@@ -84,6 +84,18 @@ void main() {
     expect(tile.connectionPort, '36329');
   });
 
+  test('a verified named transport replaces a paired tile without mDNS', () {
+    final tile = WirelessDevice.fromServices(
+      [],
+      connected: [mdns],
+      pairedAddresses: {_ip},
+      verifiedAddressFor: (device) => device == mdns ? _ip : null,
+    ).single;
+    expect(tile.ip, _ip);
+    expect(tile.connected, same(mdns));
+    expect(tile.pairedOnly, isFalse);
+  });
+
   test('prefers the explicit address over the duplicate mDNS transport', () {
     for (final active in [
       [mdns, direct],

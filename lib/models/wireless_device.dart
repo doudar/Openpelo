@@ -4,10 +4,11 @@ import 'device_model.dart';
 
 /// One Wi-Fi target, combining its advertisements and active ADB connection.
 class WirelessDevice {
-  WirelessDevice._(this.ip, this.name);
+  WirelessDevice._(this.ip, this.name, {this.pairedOnly = false});
 
   final String ip;
   final String name;
+  final bool pairedOnly;
   final _pairing = <String>{};
   final _tls = <String>{};
   final _legacy = <String>{};
@@ -48,6 +49,8 @@ class WirelessDevice {
 
   bool get offersPairing => _pairing.isNotEmpty;
   String? get pairingPort => _pairing.singleOrNull;
+  String? get tlsPort => _tls.singleOrNull;
+  bool get hasConnectionService => _tls.isNotEmpty || _legacy.isNotEmpty;
 
   // The same tablet can advertise both Wireless debugging and port 5555.
   // Never resolve conflicting records by relying on advertisement order.
@@ -64,6 +67,8 @@ class WirelessDevice {
   static List<WirelessDevice> fromServices(
     List<Map<String, String>> services, {
     List<DeviceModel> connected = const [],
+    Set<String> pairedAddresses = const {},
+    String? Function(DeviceModel)? verifiedAddressFor,
   }) {
     final devices = <String, WirelessDevice>{};
     final addresses = <String, Set<String>>{};
@@ -106,7 +111,11 @@ class WirelessDevice {
       // Desktop ADB can list a TLS instance alongside its IP:port transport.
       // An ambiguous instance must never mark a different address connected.
       final endpoint = _endpoint.firstMatch(serial);
-      final explicit = endpoint?.group(1) ?? model.ip?.trim() ?? '';
+      final explicit =
+          endpoint?.group(1) ??
+          model.ip?.trim() ??
+          verifiedAddressFor?.call(model) ??
+          '';
       final instance = _instance(serial).toLowerCase();
       final ip = explicit.isNotEmpty
           ? explicit
@@ -135,6 +144,11 @@ class WirelessDevice {
       if (device.connected == null || endpoint != null) {
         device._connected = model;
       }
+    }
+    // A known pairing is a way to retry discovery, never proof of a live
+    // connection. Any current service or ADB status takes precedence.
+    for (final ip in pairedAddresses) {
+      devices.putIfAbsent(ip, () => WirelessDevice._(ip, '', pairedOnly: true));
     }
     final available = devices.values.where((d) => d.connected == null);
     return [

@@ -123,9 +123,13 @@ a pairing code, follow these steps.
 4. Select the green **Connected** tile to use that device on the home screen,
    or choose **Done** to return.
 
+If the tile says **Paired**, leave **Wireless debugging** on. OpenPelo keeps
+looking for the tablet while this screen is open. You can tap the tile to
+retry without entering the code again.
+
 For a previously paired device, select its blue **Available** tile to reconnect.
-If the tile says **Unauthorized**, unlock the device and approve **Allow USB
-debugging?** only if you recognize the computer. This prompt can appear over
+If the tile says **Unauthorized**, tap it for help. Unlock the device and approve
+**Allow USB debugging?** only if you recognize the computer. This prompt can appear over
 Wi-Fi. If it doesn't appear, check **Developer options → USB debugging** or
 pair again through **Wireless debugging**. The tile turns green after ADB
 confirms the connection.
@@ -156,8 +160,10 @@ and this [Bike+ setup example](https://github.com/jimbasilio/peloton-bike-plus-g
 ### Automatic WiFi connection
 
 After your first WiFi connection, OpenPelo remembers supported devices and
-tries to reconnect automatically, including when you reopen the app. If it
-doesn't reconnect after a network change, open **New Wi-Fi** and select its
+tries to reconnect automatically, including when you reopen the app. If the
+tablet changes its connection port, OpenPelo can discover the new port at
+the same IP address and verify the tablet when it reconnects. If your
+tablet changes networks, open **New Wi-Fi** and select its
 **Available** tile. To reconnect manually after USB setup, choose **Enter
 manually**, use the current IP and port **5555**, and leave both pairing
 fields blank.

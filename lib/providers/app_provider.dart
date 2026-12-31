@@ -99,6 +99,13 @@ class AppProvider with ChangeNotifier {
   List<DeviceModel> _unavailableWirelessDevices = const [];
   List<DeviceModel> get unavailableWirelessDevices =>
       _unavailableWirelessDevices;
+  // Pairing can finish before ADB has a transport or a service to display.
+  // Keep only the address for this session, never the PIN or a stale port.
+  final _pairedWirelessAddresses = <String>{};
+  Set<String> get pairedWirelessAddresses =>
+      Set.unmodifiable(_pairedWirelessAddresses);
+  String? verifiedWirelessAddressFor(DeviceModel device) =>
+      _wirelessConnections.verifiedAddressFor(device);
   Map<String, AppModel> availableApps = {};
   String _selectedAppCategory = 'Recommended';
   AppStatusFilter _appStatusFilter = AppStatusFilter.all;
@@ -1860,6 +1867,7 @@ class AppProvider with ChangeNotifier {
       if (code.isNotEmpty && port.isNotEmpty) {
         _onLog("Pairing with $ip:$port...", 'info');
         await _adbService.pairDevice(ip, port, code);
+        _pairedWirelessAddresses.add(ip);
         _onLog("Pairing succeeded.", 'info');
         onPaired?.call();
         if (connectionPort.isEmpty) {
@@ -1875,6 +1883,20 @@ class AppProvider with ChangeNotifier {
       } on AdbCommandException catch (error) {
         final output = '${error.result.stdout}\n${error.result.stderr}'
             .toLowerCase();
+        // Wireless debugging can advertise a connection port before pairing.
+        // ADB may return only this line, even with exit code zero.
+        if (connectionPort != '5555' &&
+            output.trim() == 'failed to connect to ${endpoint.toLowerCase()}') {
+          _onLog('Wireless connection failed: $error', 'error');
+          if (_pairedWirelessAddresses.contains(ip)) {
+            return 'Wireless connection failed for $ip. Pairing succeeded. '
+                'Keep Wireless debugging on, then tap the device to retry.';
+          }
+          return 'Wireless connection failed for $ip. To pair, open Wireless debugging → '
+              'Pair device with pairing code on the tablet. Leave the six-digit PIN visible. '
+              'Tap the matching “Ready to pair” tile and enter the PIN. '
+              'If the tile is missing, tap “Scan again”.';
+        }
         if (!output.contains('failed to authenticate') &&
             !output.contains('unauthorized')) {
           rethrow;
