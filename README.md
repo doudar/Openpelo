@@ -406,10 +406,11 @@ status on the selected tablet.
 
 **Any app on this computer can connect while the server is running.**
 Access defaults to read-only. Turn on **Allow control** only if you trust
-local apps to operate the tablet. OpenPelo remembers your access mode and
-starts the server when you reopen the app. Choose **Stop server** to turn
-off automatic startup. See [MCP setup and tool reference](docs/mcp.md)
-for upgrade instructions, permissions and examples.
+local apps to view and control the tablet screen without asking each time.
+OpenPelo remembers your access mode and starts the server when you reopen
+the app. Choose **Stop server** to turn off automatic startup. See
+[MCP setup and tool reference](docs/mcp.md) for upgrade instructions,
+permissions and examples.
 
 ## Troubleshooting
 

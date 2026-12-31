@@ -52,6 +52,10 @@ class _App extends AppProvider {
   Future<Uint8List?> getScreenShotBytes() async =>
       Uint8List.fromList([137, 80, 78, 71]);
   @override
+  Future<bool> takeScreenshot() async => true;
+  @override
+  Future<bool> toggleRecording() async => true;
+  @override
   Future<List<DeviceFileEntry>> listDeviceFiles(
     String deviceSerial,
     String path,
@@ -97,7 +101,7 @@ void main() {
     app,
     active: active,
     approve: (action, details) => approve(action, details),
-    openMirror: () {},
+    openMirror: () => app.actions.add('mirror'),
     previewReport: (_) {},
   ).build();
 
@@ -300,6 +304,41 @@ void main() {
     );
   }
 
+  test('read-only clients cannot view the tablet screen', () async {
+    await start();
+    approve = (_, _) async => true;
+    for (final name in ['screenshot', 'mirror_screen']) {
+      expect((await call(name, {'serial': 'a'})).isError, isTrue);
+    }
+    expect(app.actions, isEmpty);
+  });
+
+  test('control allows repeated screen views without approval', () async {
+    await start(control: true);
+    final prompts = <String>[];
+    approve = (action, _) async {
+      prompts.add(action);
+      return false;
+    };
+    for (final name in ['screenshot', 'mirror_screen']) {
+      expect((await call(name, {'serial': 'b'})).isError, isTrue);
+    }
+    for (var i = 0; i < 2; i++) {
+      final shot = await call('screenshot', {'serial': 'a'});
+      expect(shot.content.single, isA<ImageContent>());
+      expect((await call('mirror_screen', {'serial': 'a'})).isError, isFalse);
+    }
+    expect(app.actions, ['mirror', 'mirror']);
+    expect(prompts, isEmpty);
+
+    expect((await call('save_screenshot', {'serial': 'a'})).isError, isTrue);
+    expect(
+      (await call('record_screen', {'serial': 'a', 'action': 'start'})).isError,
+      isTrue,
+    );
+    expect(prompts, hasLength(2));
+  });
+
   test(
     'an approval holds the tool lock and a denied action releases it',
     () async {
@@ -424,10 +463,6 @@ void main() {
         isFalse,
       );
       expect((await delete('/sdcard/safe')).isError, isFalse);
-      expect(
-        (await call('screenshot', {'serial': 'a'})).content.single,
-        isA<ImageContent>(),
-      );
       approve = (_, _) async {
         app.selectedDevice = app.devices.last;
         return true;

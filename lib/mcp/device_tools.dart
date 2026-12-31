@@ -90,7 +90,7 @@ extension _DeviceTools on OpenPeloTools {
 
     _tool(
       'screenshot',
-      'Return a live tablet screenshot as a PNG image.',
+      'Return a live screenshot of the selected tablet to the client as a PNG.',
       (a, check) async {
         final image = await app.getScreenShotBytes();
         _require(image != null && image.isNotEmpty, 'Screenshot unavailable.');
@@ -98,8 +98,7 @@ extension _DeviceTools on OpenPeloTools {
           ImageContent(data: base64Encode(image!), mimeType: 'image/png'),
         ]);
       },
-      confirm:
-          'Share the tablet screen with the MCP client? Sensitive content may be visible.',
+      write: true,
     );
     _tool(
       'save_screenshot',
@@ -114,7 +113,7 @@ extension _DeviceTools on OpenPeloTools {
         openMirror();
         return true;
       },
-      confirm: 'Open the live screen viewer on this desktop?',
+      write: true,
     );
     _tool(
       'record_screen',
