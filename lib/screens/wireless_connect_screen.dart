@@ -20,12 +20,16 @@ class WirelessConnectScreen extends StatefulWidget {
 class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
   List<Map<String, String>> _services = [];
   List<Map<String, String>> _legacy = [];
+  final _recentTls = <String, ({String port, String name, DateTime seen})>{};
+  final _usedPairingPorts = <String, String>{};
   late final Timer _refresh;
   Future<void>? _pendingScan;
   bool _initialScan = true;
   bool _explicitScanRequested = false;
   String? _connecting;
   String? _message;
+  String? _approvalIp;
+  ({String ip, String? triedPort})? _waitingFor;
 
   bool get _scanning => _initialScan || _explicitScanRequested;
 
@@ -55,6 +59,7 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
       setState(() {
         _explicitScanRequested = true;
         _message = null;
+        _approvalIp = null;
       });
     }
     return _pendingScan ??= _runScans().whenComplete(() {
@@ -64,7 +69,32 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
         _initialScan = false;
         _explicitScanRequested = false;
       });
+      _resumePairing();
     });
+  }
+
+  // If Android took longer to publish its service, finish the user's
+  // connection on a later refresh without asking them to tap again.
+  void _resumePairing() {
+    final waiting = _waitingFor;
+    if (waiting == null ||
+        _connecting != null ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final provider = context.read<AppProvider>();
+    if (provider.isBusy) return;
+    final match = _tiles(provider).where((d) => d.ip == waiting.ip).firstOrNull;
+    if (match?.connected != null) {
+      _waitingFor = null;
+      _message = null;
+    } else if (match?.tlsPort case final port?) {
+      if (port == _usedPairingPorts[waiting.ip] || port == waiting.triedPort) {
+        return;
+      }
+      _waitingFor = null;
+      unawaited(_reconnect(waiting.ip, port));
+    }
   }
 
   Future<void> _runScans() async {
@@ -83,6 +113,7 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
           : await provider.discoverWirelessServices();
       if (!mounted) return;
       _services = services.where((s) => s.containsKey('type')).toList();
+      _rememberServices();
       if (explicit) {
         _legacy = services.where((s) => !s.containsKey('type')).toList();
       }
@@ -92,6 +123,36 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
             'Couldn’t scan this network. Try again or enter the details manually.';
       }
     }
+  }
+
+  // Some tablets stop advertising their connection port while showing the
+  // PIN. Keep a recent, unambiguous TLS endpoint just for that handoff.
+  void _rememberServices() {
+    final now = DateTime.now();
+    _recentTls.removeWhere(
+      (_, entry) => now.difference(entry.seen) > const Duration(minutes: 2),
+    );
+    for (final d in WirelessDevice.fromServices(_services)) {
+      if (d.tlsPort case final port?) {
+        _recentTls[d.ip] = (port: port, name: d.title, seen: now);
+      } else if (d.hasConnectionService || _recentTls[d.ip]?.name != d.title) {
+        _recentTls.remove(d.ip);
+      }
+    }
+    // The pop-up can linger in mDNS briefly after its PIN has been used.
+    final lingering = <String>{};
+    _services.removeWhere((s) {
+      final ip = s['ip'];
+      if (ip == null ||
+          !_usedPairingPorts.containsKey(ip) ||
+          _usedPairingPorts[ip] != s['port'] ||
+          s['type']?.split('.').first != '_adb-tls-pairing') {
+        return false;
+      }
+      lingering.add(ip);
+      return true;
+    });
+    _usedPairingPorts.removeWhere((ip, _) => !lingering.contains(ip));
   }
 
   Future<void> _showGuide() async {
@@ -107,39 +168,79 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
 
   Future<void> _choose([WirelessDevice? device]) async {
     final provider = context.read<AppProvider>();
+    if (_approvalIp != null) setState(() => _approvalIp = null);
     if (device?.connected case final connected?) {
       provider.selectDevice(connected);
       Navigator.pop(context);
       return;
     }
 
-    final manual =
-        device == null ||
-        (device.offersPairing
-            ? device.pairingPort == null
-            : device.connectionPort == null);
-    final WirelessDetails? details;
-    if (manual || device.offersPairing) {
-      details = await showDialog<WirelessDetails>(
-        context: context,
-        builder: (_) => WirelessConnectionDialog(
-          manual: manual,
-          ip: device?.ip ?? '',
-          deviceName: device?.title,
-          pairingPort: device?.pairingPort ?? '',
-          connectionPort: device?.connectionPort ?? '',
-        ),
-      );
-    } else {
-      details = (
-        ip: device.ip,
-        pairingPort: '',
-        code: '',
-        connectionPort: device.connectionPort!,
-      );
+    if (device != null &&
+        !device.offersPairing &&
+        (device.pairedOnly || device.connectionPort != null)) {
+      await _reconnect(device.ip, device.connectionPort);
+      return;
     }
+    final manual = device?.pairingPort == null;
+    final details = await showDialog<WirelessDetails>(
+      context: context,
+      builder: (_) => WirelessConnectionDialog(
+        manual: manual,
+        ip: device?.ip ?? '',
+        deviceName: device?.title,
+        pairingPort: device?.pairingPort ?? '',
+        connectionPort: device?.connectionPort ?? '',
+      ),
+    );
     if (!mounted || details == null) return;
     await _connect(details, manual: manual);
+  }
+
+  Future<void> _reconnect(String ip, String? port) => _connect((
+    ip: ip,
+    pairingPort: '',
+    code: '',
+    connectionPort: port ?? '',
+  ), manual: false);
+
+  Future<String> _connectPaired(AppProvider provider, String ip) async {
+    final pairingPort = _usedPairingPorts[ip];
+    // Wait for a scan that may have started before the PIN was accepted.
+    await _pendingScan;
+    String? port;
+    for (final delay in [0, 500, 1000]) {
+      if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
+      if (!mounted) return '';
+      await _scan();
+      if (!mounted) return '';
+      final match = _tiles(provider).where((d) => d.ip == ip).firstOrNull;
+      if (match?.connected != null) return 'Connected to $ip.';
+      if (match != null && match.hasConnectionService) {
+        port = match.connectionPort;
+        if (port != null) break;
+      }
+    }
+    port ??= _recentTls.remove(ip)?.port;
+    if (port != null && port != pairingPort && !provider.isBusy) {
+      return _tryPairedPort(provider, ip, port);
+    }
+    _waitingFor = (ip: ip, triedPort: null);
+    return 'Paired with $ip. Leave Wireless debugging on. '
+        'OpenPelo will connect when the tablet appears.';
+  }
+
+  Future<String> _tryPairedPort(
+    AppProvider provider,
+    String ip,
+    String port,
+  ) async {
+    final result = await provider.connectWireless(ip, '', '', port);
+    if (provider.pairedWirelessAddresses.contains(ip) &&
+        result.startsWith('Wireless connection failed') &&
+        !result.endsWith(AppProvider.wirelessApprovalHelp)) {
+      _waitingFor = (ip: ip, triedPort: port);
+    }
+    return result;
   }
 
   Future<void> _connect(WirelessDetails details, {required bool manual}) async {
@@ -148,47 +249,44 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
     setState(() {
       _connecting = ip;
       _message = null;
+      _waitingFor = null;
     });
     try {
-      var paired = false;
-      var message = await provider.connectWireless(
-        ip,
-        details.pairingPort,
-        details.code,
-        details.connectionPort,
-        onPaired: () => paired = true,
-      );
-      if (!mounted) return;
-      if (paired && manual && details.connectionPort.isEmpty) {
-        message =
-            'Paired with $ip. To connect, choose Enter manually and use '
-            'the IP address and port from the main Wireless debugging screen. '
-            'Leave both pairing fields blank.';
-      } else if (paired && details.connectionPort.isEmpty) {
-        // Some tablets only publish the Wireless debugging port after pairing.
-        await _pendingScan;
+      String message;
+      if (!manual && details.code.isEmpty) {
+        message = details.connectionPort.isEmpty
+            ? await _connectPaired(provider, ip)
+            : await _tryPairedPort(provider, ip, details.connectionPort);
+      } else {
+        var paired = false;
+        message = await provider.connectWireless(
+          ip,
+          details.pairingPort,
+          details.code,
+          // After PIN entry rediscover the port, which may have changed.
+          manual ? details.connectionPort : '',
+          onPaired: () {
+            paired = true;
+            _usedPairingPorts[ip] = details.pairingPort;
+          },
+        );
         if (!mounted) return;
-        await _scan();
-        if (!mounted) return;
-        final match = WirelessDevice.fromServices(
-          _services,
-          connected: provider.devices,
-        ).where((device) => device.ip == ip).firstOrNull;
-        if (match?.connected != null) {
-          message = 'Connected to $ip.';
-        } else if (match?.connectionPort case final port?) {
-          message = await provider.connectWireless(ip, '', '', port);
-        } else {
+        if (paired && !manual) {
+          message = await _connectPaired(provider, ip);
+        } else if (paired && details.connectionPort.isEmpty) {
           message =
-              'Paired with $ip. Scan again to connect, or use Enter manually with the connection port from Wireless debugging.';
+              'Paired with $ip. Tap its tile to connect automatically. '
+              'If you use Enter manually, use the port from the main Wireless debugging screen. '
+              'Leave both pairing fields blank.';
         }
       }
       if (!mounted) return;
-      // The live tiles and approval notice replace one-off results as ADB
-      // changes state, including when the user approves on the other device.
+      // Only the attempted device can prompt for approval. Watch its live
+      // status so the notice disappears when the user approves on the tablet.
       final showingApproval =
           message.endsWith(AppProvider.wirelessApprovalHelp) &&
           _tiles(provider).any((d) => d.ip == ip && d.unauthorized);
+      _approvalIp = showingApproval ? ip : null;
       _message = message.startsWith('Connected to ') || showingApproval
           ? null
           : message;
@@ -349,6 +447,8 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
   List<WirelessDevice> _tiles(AppProvider provider) =>
       WirelessDevice.fromServices(
         [..._services, ..._legacy],
+        pairedAddresses: provider.pairedWirelessAddresses,
+        verifiedAddressFor: provider.verifiedWirelessAddressFor,
         connected: [
           ...provider.devices,
           ...provider.unavailableWirelessDevices,
@@ -361,10 +461,9 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
     final busy =
         provider.isBusy || _connecting != null || _explicitScanRequested;
     final devices = _tiles(provider);
-    final unauthorized = devices
-        .where((device) => device.unauthorized)
-        .map((device) => device.ip)
-        .toList();
+    final approval = devices
+        .where((device) => device.ip == _approvalIp && device.unauthorized)
+        .firstOrNull;
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
@@ -410,15 +509,18 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                const Text(
-                  'On the tablet, open Wireless debugging → Pair device with pairing code. '
-                  'Choose the matching IP address below and enter the six-digit code.',
-                ),
-                const SizedBox(height: 20),
                 if (_connecting != null || _message != null)
-                  _ConnectionStatus(connecting: _connecting, message: _message),
-                if (_connecting == null && unauthorized.isNotEmpty)
-                  _ApprovalNotice(addresses: unauthorized),
+                  _ConnectionStatus(connecting: _connecting, message: _message)
+                else if (approval != null)
+                  _ApprovalNotice(address: approval.ip)
+                else
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 20),
+                    child: Text(
+                      'On the tablet, open Wireless debugging → Pair device with pairing code. '
+                      'Keep the PIN visible and tap the matching “Ready to pair” tile.',
+                    ),
+                  ),
                 if (devices.isEmpty && !_scanning)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 16),
@@ -440,6 +542,9 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
                             width: tileWidth,
                             child: _DeviceTile(
                               device: device,
+                              waiting:
+                                  device != null &&
+                                  device.ip == _waitingFor?.ip,
                               onTap: busy ? null : () => _choose(device),
                             ),
                           ),
@@ -481,9 +586,14 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
 }
 
 class _DeviceTile extends StatelessWidget {
-  const _DeviceTile({required this.device, required this.onTap});
+  const _DeviceTile({
+    required this.device,
+    required this.waiting,
+    required this.onTap,
+  });
 
   final WirelessDevice? device;
+  final bool waiting;
   final VoidCallback? onTap;
 
   @override
@@ -510,6 +620,7 @@ class _DeviceTile extends StatelessWidget {
         'Connected',
         Icons.check_circle_outline,
       ),
+      WirelessDevice(pairedOnly: true) => ('Paired', Icons.link),
       WirelessDevice(offersPairing: true) => (
         'Ready to pair',
         Icons.pin_outlined,
@@ -553,7 +664,9 @@ class _DeviceTile extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                device?.title ?? 'Enter manually',
+                device?.pairedOnly == true
+                    ? (waiting ? 'Looking for tablet…' : 'Tap to reconnect')
+                    : device?.title ?? 'Enter manually',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleMedium?.copyWith(
@@ -578,9 +691,9 @@ class _DeviceTile extends StatelessWidget {
 }
 
 class _ApprovalNotice extends StatelessWidget {
-  const _ApprovalNotice({required this.addresses});
+  const _ApprovalNotice({required this.address});
 
-  final List<String> addresses;
+  final String address;
 
   @override
   Widget build(BuildContext context) {
@@ -607,7 +720,7 @@ class _ApprovalNotice extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Approval needed on ${addresses.join(', ')}',
+                    'Approval needed on $address',
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),

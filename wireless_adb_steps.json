@@ -18,7 +18,7 @@
         },
         {
             "title": "Use a connected device",
-            "description": "Choose a green Connected tile to select that device on the home screen. To reconnect a previously paired tablet, tap its blue Available tile."
+            "description": "If the tile says Paired, keep Wireless debugging on. OpenPelo keeps looking for your tablet. Tap the green Connected tile to use it. To reconnect later, tap Available."
         },
         {
             "title": "If your tablet is missing",

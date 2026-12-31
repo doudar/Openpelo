@@ -30,6 +30,7 @@ class _WirelessAdb extends AdbService {
   List<Map<String, String>>? afterPairing;
   List<DeviceModel> connected = [];
   bool timeout = false;
+  bool failConnect = false;
   String status = 'device';
 
   @override
@@ -64,7 +65,14 @@ class _WirelessAdb extends AdbService {
   @override
   Future<void> connectWifi(String ip, {String port = '5555'}) async {
     operations.add('connect $ip:$port');
+    if (failConnect) {
+      throw AdbCommandException([
+        'connect',
+        '$ip:$port',
+      ], ProcessResult(1, 0, 'failed to connect to $ip:$port', ''));
+    }
     connected = [
+      ...connected.where((device) => device.serial != '$ip:$port'),
       DeviceModel(
         serial: '$ip:$port',
         ip: ip,
@@ -164,6 +172,66 @@ void main() {
     expect(find.text('Connected'), findsOneWidget);
   });
 
+  testWidgets('approval help follows only the tapped unauthorized device', (
+    tester,
+  ) async {
+    await open(tester, [tls]);
+    const blocked = ['192.0.2.2', '192.0.2.3'];
+    adb.connected = [
+      for (final ip in blocked)
+        DeviceModel(
+          serial: '$ip:5555',
+          transport: 'wifi',
+          status: 'unauthorized',
+        ),
+    ];
+    await tap(tester, 'Scan again');
+    expect(find.text('Unauthorized'), findsNWidgets(2));
+    expect(find.textContaining('Allow USB debugging'), findsNothing);
+
+    adb.status = 'unauthorized';
+    for (final ip in blocked) {
+      await tester.ensureVisible(find.text(ip));
+      await tap(tester, ip);
+      expect(find.text('Unauthorized'), findsNWidgets(2));
+      expect(find.text('Approval needed on $ip'), findsOneWidget);
+      expect(find.textContaining('Allow USB debugging'), findsOneWidget);
+    }
+
+    adb.failConnect = true;
+    await tester.ensureVisible(find.text('Available'));
+    await tap(tester, 'Available');
+    expect(find.textContaining('Wireless connection failed'), findsOneWidget);
+    expect(find.text('Unauthorized'), findsNWidgets(2));
+    expect(find.textContaining('Allow USB debugging'), findsNothing);
+  });
+
+  testWidgets('a failed TLS connection explains how to pair and retry', (
+    tester,
+  ) async {
+    await open(tester, [tls]);
+    adb.failConnect = true;
+    await tap(tester, 'Available');
+    final failure = find.textContaining('Wireless connection failed');
+    final message = tester.widget<Text>(failure).data!;
+    expect(message, contains('Pair device with pairing code'));
+    expect(message, contains('six-digit'));
+    expect(message, contains('Scan again'));
+    expect(message, contains('Ready to pair'));
+
+    adb.failConnect = false;
+    adb.services = [pairing, tls];
+    await tap(tester, 'Scan again');
+    expect(failure, findsNothing);
+    await pair(tester);
+    expect(find.text('Connected'), findsOneWidget);
+    expect(adb.operations, [
+      'connect $_ip:44000',
+      'pair $_ip:33000 012345',
+      'connect $_ip:44000',
+    ]);
+  });
+
   testWidgets(
     'Wi-Fi shows the approval prompt until ADB authorizes the device',
     (tester) async {
@@ -224,6 +292,148 @@ void main() {
     expect(find.text('Connected'), findsOneWidget);
   });
 
+  for (final (scenario, replacementPort) in [
+    ('reuses the same IP’s TLS port when discovery goes quiet', null),
+    ('prefers a new TLS port over the previous port', '44001'),
+  ]) {
+    testWidgets('after PIN pairing, OpenPelo $scenario', (tester) async {
+      await open(tester, [tls]);
+      adb.failConnect = true;
+      await tap(tester, 'Available');
+      adb.failConnect = false;
+      adb.services = [pairing];
+      adb.afterPairing = [
+        if (replacementPort != null) _service('-tls-connect', replacementPort),
+      ];
+      await tap(tester, 'Scan again');
+      await pair(tester);
+      expect(adb.operations, [
+        'connect $_ip:44000',
+        'pair $_ip:33000 012345',
+        'connect $_ip:${replacementPort ?? '44000'}',
+      ]);
+      expect(find.text(_ip), findsOneWidget);
+      expect(find.text('Connected'), findsOneWidget);
+    });
+  }
+
+  testWidgets('tapping a paired device retries discovery without a dialog', (
+    tester,
+  ) async {
+    await open(tester, [pairing]);
+    adb.afterPairing = [_service('-tls-connect', '40000', ip: '192.0.2.2')];
+    await pair(tester);
+
+    void expectPaired() {
+      expect(find.text(_ip), findsOneWidget);
+      expect(find.text('Paired'), findsOneWidget);
+      expect(find.text('Ready to pair'), findsNothing);
+      expect(adb.operations, ['pair $_ip:33000 012345']);
+    }
+
+    expectPaired();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expectPaired();
+    await tap(tester, 'Scan again');
+    expectPaired();
+
+    await tap(tester, 'Paired');
+    expectPaired();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+
+    adb.services = [tls];
+    await tap(tester, 'Paired');
+    expect(adb.operations, ['pair $_ip:33000 012345', 'connect $_ip:44000']);
+    expect(find.text(_ip), findsOneWidget);
+    expect(find.text('Paired'), findsNothing);
+    expect(find.text('Connected'), findsOneWidget);
+  });
+
+  for (final latePort in [false, true]) {
+    testWidgets(
+      'a new port recovers a failed post-PIN connection (late port: $latePort)',
+      (tester) async {
+        await open(tester, [pairing, if (!latePort) tls]);
+        adb.failConnect = true;
+        await pair(tester);
+        if (latePort) {
+          expect(find.text('Paired'), findsOneWidget);
+          adb.services = [tls];
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('Ready to pair'), findsNothing);
+        expect(find.textContaining('Pairing succeeded'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(adb.operations, [
+          'pair $_ip:33000 012345',
+          'connect $_ip:44000',
+        ]);
+
+        adb.failConnect = false;
+        adb.services = [_service('-tls-connect', '45000')];
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(adb.operations, [
+          'pair $_ip:33000 012345',
+          'connect $_ip:44000',
+          'connect $_ip:45000',
+        ]);
+        expect(find.text('Connected'), findsOneWidget);
+        expect(find.textContaining('Wireless connection failed'), findsNothing);
+      },
+    );
+  }
+
+  testWidgets('a reopened pairing dialog can reuse a previous pairing port', (
+    tester,
+  ) async {
+    await open(tester, [pairing]);
+    await pair(tester);
+    expect(find.text('Ready to pair'), findsNothing);
+    adb.services = [];
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    adb.services = [pairing];
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Ready to pair'), findsOneWidget);
+  });
+
+  testWidgets('ambiguous new ports invalidate a previously seen TLS port', (
+    tester,
+  ) async {
+    await open(tester, [pairing, tls]);
+    adb.afterPairing = [
+      _service('-tls-connect', '44001'),
+      _service('-tls-connect', '44002'),
+    ];
+    await pair(tester);
+    expect(adb.operations, ['pair $_ip:33000 012345']);
+    expect(find.text('Connected'), findsNothing);
+  });
+
+  testWidgets(
+    'a later connection advertisement completes pairing automatically',
+    (tester) async {
+      await open(tester, [pairing]);
+      adb.afterPairing = [];
+      await pair(tester);
+      expect(find.text('Paired'), findsOneWidget);
+
+      adb.services = [tls];
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Paired'), findsNothing);
+      expect(adb.operations, ['pair $_ip:33000 012345', 'connect $_ip:44000']);
+      expect(find.text('Connected'), findsOneWidget);
+      expect(find.text(_ip), findsOneWidget);
+    },
+  );
+
   testWidgets('a timeout prompts Wi-Fi recovery and a scan uses fresh ports', (
     tester,
   ) async {
@@ -232,6 +442,11 @@ void main() {
     await pair(tester);
     final hint = find.textContaining('Turn Wi-Fi off and back on');
     expect(hint, findsOneWidget);
+    adb.services = [];
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Paired'), findsNothing);
+    expect(find.text(_ip), findsNothing);
     adb.timeout = false;
     adb.services = [
       _service('-tls-pairing', '33001'),
@@ -336,8 +551,9 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, 'Pair only');
     expect(adb.operations, ['pair $_ip:33000 012345']);
+    expect(find.text('Paired'), findsOneWidget);
     expect(
-      find.textContaining('Leave both pairing fields blank'),
+      find.textContaining('main Wireless debugging screen'),
       findsOneWidget,
     );
   });
