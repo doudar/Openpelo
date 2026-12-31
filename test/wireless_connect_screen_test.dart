@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -23,6 +24,8 @@ class _WirelessAdb extends AdbService {
   _WirelessAdb() : super(onLog: (_, _) {});
 
   final operations = <String>[];
+  Future<void>? nextDiscovery;
+  List<String> scannedIps = [];
   List<Map<String, String>> services = [];
   List<Map<String, String>>? afterPairing;
   List<DeviceModel> connected = [];
@@ -30,12 +33,17 @@ class _WirelessAdb extends AdbService {
   String status = 'device';
 
   @override
-  Future<List<Map<String, String>>> getMdnsServices() async => [...services];
+  Future<List<Map<String, String>>> getMdnsServices() async {
+    final pending = nextDiscovery;
+    nextDiscovery = null;
+    if (pending != null) await pending;
+    return [...services];
+  }
 
   @override
   Future<List<String>> scanNetworkForPort(int port) async {
     operations.add('scan $port');
-    return [];
+    return scannedIps;
   }
 
   @override
@@ -108,6 +116,20 @@ void main() {
     await tap(tester, 'Ready to pair');
     await tester.enterText(find.byType(TextField), '012345');
     await tap(tester, 'Connect');
+  }
+
+  Future<Completer<void>> queueScanDuringDiscovery(WidgetTester tester) async {
+    await open(tester, []);
+    final discovery = Completer<void>();
+    adb.nextDiscovery = discovery.future;
+    await tester.pump(const Duration(seconds: 5));
+    expect(adb.nextDiscovery, isNull);
+
+    await tester.tap(find.text('Scan again'));
+    await tester.pump();
+    expect(find.text('Scanning…'), findsOneWidget);
+    expect(adb.operations, isEmpty);
+    return discovery;
   }
 
   testWidgets('one code field pairs and connects using TLS over legacy', (
@@ -223,6 +245,27 @@ void main() {
       'pair $_ip:33001 012345',
       'connect $_ip:44001',
     ]);
+  });
+
+  testWidgets('Scan again waits for periodic discovery before scanning', (
+    tester,
+  ) async {
+    final discovery = await queueScanDuringDiscovery(tester);
+    adb.scannedIps = [_ip];
+    discovery.complete();
+    await tester.pumpAndSettle();
+    expect(adb.operations, ['scan 5555']);
+    expect(find.text('Scan again'), findsOneWidget);
+    expect(find.text(_ip), findsOneWidget);
+    expect(find.text('Available'), findsOneWidget);
+  });
+
+  testWidgets('leaving the screen cancels a queued scan', (tester) async {
+    final discovery = await queueScanDuringDiscovery(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+    discovery.complete();
+    await tester.pumpAndSettle();
+    expect(adb.operations, isEmpty);
   });
 
   testWidgets('empty discovery still allows a manual connection', (

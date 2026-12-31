@@ -22,9 +22,12 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
   List<Map<String, String>> _legacy = [];
   late final Timer _refresh;
   Future<void>? _pendingScan;
-  bool _scanning = true;
+  bool _initialScan = true;
+  bool _explicitScanRequested = false;
   String? _connecting;
   String? _message;
+
+  bool get _scanning => _initialScan || _explicitScanRequested;
 
   @override
   void initState() {
@@ -48,19 +51,32 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
   // Background refreshes use advertisements only. An explicit scan can
   // additionally find USB-enabled devices that don't advertise port 5555.
   Future<void> _scan({bool explicit = false}) {
-    return _pendingScan ??= _readServices(explicit).whenComplete(() {
-      _pendingScan = null;
-    });
-  }
-
-  Future<void> _readServices(bool explicit) async {
-    final provider = context.read<AppProvider>();
     if (explicit) {
       setState(() {
-        _scanning = true;
+        _explicitScanRequested = true;
         _message = null;
       });
     }
+    return _pendingScan ??= _runScans().whenComplete(() {
+      _pendingScan = null;
+      if (!mounted) return;
+      setState(() {
+        _initialScan = false;
+        _explicitScanRequested = false;
+      });
+    });
+  }
+
+  Future<void> _runScans() async {
+    if (!_explicitScanRequested) await _readServices();
+    // A tap during background discovery requests one full scan after it.
+    if (mounted && _explicitScanRequested) {
+      await _readServices(explicit: true);
+    }
+  }
+
+  Future<void> _readServices({bool explicit = false}) async {
+    final provider = context.read<AppProvider>();
     try {
       final services = explicit
           ? await provider.scanForWirelessDevices()
@@ -71,12 +87,10 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
         _legacy = services.where((s) => !s.containsKey('type')).toList();
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && (explicit || !_explicitScanRequested)) {
         _message =
             'Couldn’t scan this network. Try again or enter the details manually.';
       }
-    } finally {
-      if (mounted) setState(() => _scanning = false);
     }
   }
 
@@ -344,7 +358,8 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
-    final busy = provider.isBusy || _connecting != null;
+    final busy =
+        provider.isBusy || _connecting != null || _explicitScanRequested;
     final devices = _tiles(provider);
     final unauthorized = devices
         .where((device) => device.unauthorized)
