@@ -242,6 +242,8 @@ class AdbService {
     return args;
   }
 
+  /// ADB transports, including Wi-Fi endpoints awaiting authorization or
+  /// offline. Only rows with status 'device' can be used for commands.
   Future<List<DeviceModel>> getConnectedDevices() async {
     if (_usesDartClient) {
       if (_connectedIp != null) {
@@ -311,9 +313,6 @@ class AdbService {
         final serial = entry.$1;
         final status = entry.$2;
 
-        if (status != 'device') continue;
-        connectedSerials.add(serial);
-
         String transport = serial.contains('._adb-tls-connect._tcp')
             ? 'wifi'
             : 'usb';
@@ -326,6 +325,22 @@ class AdbService {
           ip = hostParts[0];
           port = hostParts.length > 1 ? hostParts[1] : null;
         }
+
+        if (status != 'device') {
+          if (transport == 'wifi') {
+            devices.add(
+              DeviceModel(
+                serial: serial,
+                status: status,
+                transport: transport,
+                ip: ip,
+                port: port,
+              ),
+            );
+          }
+          continue;
+        }
+        connectedSerials.add(serial);
 
         // Read all stable device capabilities in one shell command. A failed
         // metadata read does not hide an otherwise connected device or invent
@@ -1793,46 +1808,12 @@ class AdbService {
     }
 
     try {
-      final result = await runAdbCommand(['mdns', 'services']);
-      final output = result.stdout.toString();
-      final lines = output.split('\n');
-      final List<Map<String, String>> services = [];
-
-      for (var line in lines) {
-        line = line.trim();
-        if (line.isEmpty ||
-            line.toLowerCase().startsWith('list of discovered')) {
-          continue;
-        }
-
-        final parts = line.split(RegExp(r'\s+'));
-        if (parts.length < 3) continue;
-
-        final instanceName = parts[0];
-        final serviceType = parts.length > 1
-            ? parts[1]
-            : ''; // e.g. _adb-tls-pairing._tcp.
-        final hostPart = parts.last; // ip:port
-
-        String? ip;
-        String? port;
-
-        if (hostPart.contains(':')) {
-          final split = hostPart.split(':');
-          ip = split[0];
-          port = split[1];
-        }
-
-        if (ip != null && port != null) {
-          services.add({
-            'name': instanceName,
-            'ip': ip,
-            'port': port,
-            'type': serviceType,
-          });
-        }
-      }
-      return services;
+      final result = await runAdbCommand(
+        ['mdns', 'services'],
+        timeout: const Duration(seconds: 5),
+        logOutput: false,
+      );
+      return parseAdbMdnsServices(result.stdout.toString());
     } catch (e) {
       onLog("MDNS scan failed: $e", 'error');
       return [];
@@ -2254,6 +2235,34 @@ class AdbService {
 }
 
 enum _RenameEntryResult { renamed, destinationExists, failed }
+
+/// Match the trailing service type and IPv4 endpoint so an instance name
+/// containing spaces (including a collision suffix like " (2)") stays intact.
+List<Map<String, String>> parseAdbMdnsServices(String output) {
+  final services = <Map<String, String>>[];
+  final row = RegExp(
+    r'^(.+?)\s+(_adb(?:-tls-(?:pairing|connect))?\._tcp(?:\.local)?\.?)'
+    r'\s+([\d.]+):([1-9]\d{0,4})$',
+    caseSensitive: false,
+  );
+  for (final line in const LineSplitter().convert(output)) {
+    final match = row.firstMatch(line.trim());
+    if (match == null) continue;
+    final ip = match.group(3)!;
+    final port = match.group(4)!;
+    if (InternetAddress.tryParse(ip)?.rawAddress.join('.') != ip ||
+        int.parse(port) > 65535) {
+      continue;
+    }
+    services.add({
+      'name': match.group(1)!,
+      'ip': ip,
+      'port': port,
+      'type': match.group(2)!,
+    });
+  }
+  return services;
+}
 
 /// mDNS instance names can contain spaces, for example a collision suffix (2).
 (String, String)? parseAdbDeviceEntry(String line) {

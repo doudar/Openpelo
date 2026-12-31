@@ -95,6 +95,10 @@ class AppProvider with ChangeNotifier {
   List<LogEntry> logs = [];
   bool isExportingAdbActivity = false;
   List<DeviceModel> devices = [];
+  // These endpoints can be shown for troubleshooting, never selected.
+  List<DeviceModel> _unavailableWirelessDevices = const [];
+  List<DeviceModel> get unavailableWirelessDevices =>
+      _unavailableWirelessDevices;
   Map<String, AppModel> availableApps = {};
   String _selectedAppCategory = 'Recommended';
   AppStatusFilter _appStatusFilter = AppStatusFilter.all;
@@ -615,14 +619,27 @@ class AppProvider with ChangeNotifier {
     try {
       var detected = await _adbService.getConnectedDevices();
       if (_disposed || usingLocalDevice) return const [];
+      var ready = detected.where((d) => d.status == 'device').toList();
       if (!isBusy && !isRecording && !_screenStreamActive) {
-        if (await _wirelessConnections.maintain(detected)) {
+        if (await _wirelessConnections.maintain(ready)) {
           detected = await _adbService.getConnectedDevices();
+          ready = detected.where((d) => d.status == 'device').toList();
         }
       }
       if (_disposed || usingLocalDevice) return const [];
-      final newDevices = prioritizeDeviceConnections(detected);
-      if (!listEquals(newDevices, devices)) {
+      final unavailable = detected
+          .where((d) => d.transport == 'wifi' && d.status != 'device')
+          .toList(growable: false);
+      final unavailableChanged = !listEquals(
+        unavailable,
+        _unavailableWirelessDevices,
+      );
+      if (unavailableChanged) {
+        _unavailableWirelessDevices = List.unmodifiable(unavailable);
+      }
+      final newDevices = prioritizeDeviceConnections(ready);
+      final devicesChanged = !listEquals(newDevices, devices);
+      if (devicesChanged) {
         devices = newDevices;
 
         if (devices.isEmpty) {
@@ -678,8 +695,8 @@ class AppProvider with ChangeNotifier {
           if (!silent) _onLog(statusMessage, 'status');
           _loadApps();
         }
-        notifyListeners();
       }
+      if (devicesChanged || unavailableChanged) notifyListeners();
       unawaited(refreshDeviceResources());
       return detected;
     } finally {
@@ -1786,6 +1803,30 @@ class AppProvider with ChangeNotifier {
     }
   }
 
+  static bool _isWirelessTimeout(Object error) {
+    if (error is TimeoutException) return true;
+    if (error is! AdbCommandException ||
+        !const {'pair', 'connect'}.contains(error.args.firstOrNull)) {
+      return false;
+    }
+    final output = '${error.result.stderr}\n${error.result.stdout}'
+        .toLowerCase();
+    // Windows ADB can report only this protocol fault when the pairing
+    // socket times out. The server log contains the underlying Winsock error.
+    return output.contains(
+          "protocol fault (couldn't read status message): no error",
+        ) ||
+        output.contains('(10060)') ||
+        output.contains('timed out') ||
+        output.contains('connection timeout');
+  }
+
+  static const wirelessApprovalHelp =
+      'Unlock the device. If you recognize this computer, accept “Allow USB debugging?” '
+      'even over Wi-Fi. No prompt? Check USB debugging in Developer options, '
+      'then tap the tile to retry. If Developer options is hidden, open Setup guide '
+      'on the home screen.';
+
   Future<String> connectWireless(
     String ip,
     String port,
@@ -1826,16 +1867,49 @@ class AppProvider with ChangeNotifier {
         }
       }
 
-      _onLog("Connecting to $ip:$connectionPort...", 'info');
-      await _adbService.connectWifi(ip, port: connectionPort);
-      _onLog("Connection command sent.", 'info');
+      final endpoint = '$ip:$connectionPort';
+      _onLog("Connecting to $endpoint...", 'info');
+      var authenticationFailed = false;
+      try {
+        await _adbService.connectWifi(ip, port: connectionPort);
+      } on AdbCommandException catch (error) {
+        final output = '${error.result.stdout}\n${error.result.stderr}'
+            .toLowerCase();
+        if (!output.contains('failed to authenticate') &&
+            !output.contains('unauthorized')) {
+          rethrow;
+        }
+        authenticationFailed = true;
+      }
 
-      // Wait a bit and check devices
+      // "Already connected" can mean an open socket awaiting approval.
+      // Check this exact endpoint before the UI merges duplicate transports.
       await Future.delayed(const Duration(seconds: 2));
-      await _checkDevices();
-      return 'Connected to $ip:$connectionPort.';
+      final detected = await _checkDevices();
+      final status = detected
+          .where((d) => d.transport == 'wifi' && d.serial == endpoint)
+          .firstOrNull
+          ?.status;
+      if (status == 'device') return 'Connected to $endpoint.';
+
+      final reason = switch (status ??
+          (authenticationFailed ? 'unauthorized' : null)) {
+        'unauthorized' => '$endpoint is unauthorized. $wirelessApprovalHelp',
+        'offline' =>
+          '$endpoint is offline. Wake the device, check Wi-Fi and try again.',
+        _ =>
+          'ADB could not confirm $endpoint. Check the device and scan again.',
+      };
+      final failure = 'Wireless connection failed: $reason';
+      _onLog(failure, 'error');
+      return failure;
     } catch (e) {
       _onLog("Wireless connection failed: $e", 'error');
+      if (_isWirelessTimeout(e)) {
+        return 'Wireless connection failed: Turn Wi-Fi off and back on in '
+            'your Peloton’s settings. If pairing, reopen the pairing dialog '
+            'for a new code. Then scan again.';
+      }
       return 'Wireless connection failed: $e';
     } finally {
       _setBusy(false);
@@ -2173,6 +2247,8 @@ class AppProvider with ChangeNotifier {
       } else {
         _onLog("Found ${devices.length} devices.", 'info');
       }
+      // Approval changes the ADB state without changing mDNS records.
+      await _checkDevices(silent: true);
       return devices;
     } catch (e) {
       _onLog("Scan error: $e", 'error');

@@ -1,32 +1,28 @@
 {
     "steps": [
         {
-            "title": "Join the same Wi-Fi network",
-            "description": "Connect the tablet and the device running OpenPelo to the same trusted network."
+            "title": "Join the same network",
+            "description": "Connect the tablet and the device running OpenPelo to the same trusted network. For Android 10 or earlier, choose Pair using USB."
         },
         {
-            "title": "Open Developer Options",
-            "description": "Look in Android Settings under System. If Developer options is hidden, open Setup guide on the OpenPelo home screen."
+            "title": "Enable Wireless debugging",
+            "description": "On the tablet, open Settings → System → Developer options. Turn on Wireless debugging and tap its name. If Developer options is hidden, use Setup guide on the OpenPelo home screen."
         },
         {
-            "title": "Enable Wireless Debugging",
-            "description": "In Developer Options, find and enable \"Wireless debugging\""
+            "title": "Get a pairing code",
+            "description": "Tap Pair device with pairing code on the tablet and leave the dialog open."
         },
         {
-            "title": "Open Wireless Debugging Settings",
-            "description": "Tap directly on the text \"Wireless debugging\" to open the wireless debugging settings window"
+            "title": "Choose your tablet",
+            "description": "Close this guide. Find the blue Ready to pair tile with the tablet’s IP address. Tap it, enter the six-digit code and choose Connect. OpenPelo finds the ports automatically."
         },
         {
-            "title": "Pair Device with Pairing Code",
-            "description": "In the wireless debugging window, tap \"Pair device with pairing code\""
+            "title": "Use a connected device",
+            "description": "Choose a green Connected tile to select that device on the home screen. To reconnect a previously paired tablet, tap its blue Available tile."
         },
         {
-            "title": "Enter the pairing details",
-            "description": "Keep the dialog open. Choose I’m Ready below, then enter the IP address, pairing port and six-digit code. You can leave Connection Port blank and press Connect to pair first."
-        },
-        {
-            "title": "Connect after pairing",
-            "description": "Use the connection port on the tablet’s main Wireless debugging screen. It usually differs from the pairing port. Leave the pairing fields blank and press Connect again."
+            "title": "If your tablet is missing",
+            "description": "Choose Scan again or Enter manually. The main Wireless debugging screen shows the IP address and connection port. For a new pairing, the pairing dialog shows a separate pairing port and code."
         }
     ]
 }

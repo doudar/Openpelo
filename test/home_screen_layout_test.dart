@@ -19,6 +19,24 @@ class _UpdateProvider extends AppProvider {
   DesktopPackage get updatePackage => DesktopPackage.windows;
 }
 
+class _WirelessProvider extends AppProvider {
+  @override
+  Future<List<Map<String, String>>> discoverWirelessServices() async => const [
+    {
+      'name': 'adb-BikePlus-7F3A',
+      'ip': '192.0.2.11',
+      'port': '37123',
+      'type': '_adb-tls-pairing._tcp',
+    },
+    {
+      'name': 'adb-BikePlus-7F3A',
+      'ip': '192.0.2.11',
+      'port': '39123',
+      'type': '_adb-tls-connect._tcp',
+    },
+  ];
+}
+
 class _UsbHelpProvider extends AppProvider {
   var checks = 0;
   UsbAdbState adb = UsbAdbState.unauthorized;
@@ -67,7 +85,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final provider = AppProvider();
+      final provider = _WirelessProvider();
       addTearDown(provider.dispose);
       // Avoid reusing an asset future from the previous test's fake clock.
       for (final guide in ['usb_debug_steps.json', 'wireless_adb_steps.json']) {
@@ -86,18 +104,25 @@ void main() {
       expect(find.text('Firmware Reset'), findsNothing);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Wi-Fi ADB'));
+      expect(find.byTooltip('Connect a device over Wi-Fi'), findsOneWidget);
+      await tester.tap(find.text('New Wi-Fi'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ready to pair'), findsOneWidget);
+      await tester.ensureVisible(find.text('Pair using USB'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pair using USB'));
       await tester.pumpAndSettle();
       expect(find.text('No USB Device Found'), findsOneWidget);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text("I'm Ready - Connect Device"));
+      await tester.ensureVisible(find.text('Enter manually'));
       await tester.pumpAndSettle();
-      expect(find.text('Pairing Code'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.tap(find.text('Enter manually'));
       await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNWidgets(4));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
       await tester.pageBack();
       await tester.pumpAndSettle();
 
