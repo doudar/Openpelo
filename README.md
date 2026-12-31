@@ -159,11 +159,12 @@ and this [Bike+ setup example](https://github.com/jimbasilio/peloton-bike-plus-g
 
 ### Automatic WiFi connection
 
-After your first WiFi connection, OpenPelo remembers supported devices and
-tries to reconnect automatically, including when you reopen the app. If the
-tablet changes its connection port, OpenPelo can discover the new port at
-the same IP address and verify the tablet when it reconnects. If your
-tablet changes networks, open **New Wi-Fi** and select its
+OpenPelo remembers the last verified connection address and port on desktop.
+When you reopen the app, it looks for a new port at that address. If the
+tablet stops advertising, OpenPelo can retry the saved port and check the
+tablet’s identity. In **New Wi-Fi**, tap **Saved** to retry immediately.
+
+If your tablet changes networks, open **New Wi-Fi** and select its
 **Available** tile. To reconnect manually after USB setup, choose **Enter
 manually**, use the current IP and port **5555**, and leave both pairing
 fields blank.

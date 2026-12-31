@@ -4,11 +4,17 @@ import 'device_model.dart';
 
 /// One Wi-Fi target, combining its advertisements and active ADB connection.
 class WirelessDevice {
-  WirelessDevice._(this.ip, this.name, {this.pairedOnly = false});
+  WirelessDevice._(
+    this.ip,
+    this.name, {
+    this.pairedOnly = false,
+    this.rememberedOnly = false,
+  });
 
   final String ip;
   final String name;
   final bool pairedOnly;
+  final bool rememberedOnly;
   final _pairing = <String>{};
   final _tls = <String>{};
   final _legacy = <String>{};
@@ -68,6 +74,7 @@ class WirelessDevice {
     List<Map<String, String>> services, {
     List<DeviceModel> connected = const [],
     Set<String> pairedAddresses = const {},
+    Set<String> rememberedAddresses = const {},
     String? Function(DeviceModel)? verifiedAddressFor,
   }) {
     final devices = <String, WirelessDevice>{};
@@ -149,6 +156,12 @@ class WirelessDevice {
     // connection. Any current service or ADB status takes precedence.
     for (final ip in pairedAddresses) {
       devices.putIfAbsent(ip, () => WirelessDevice._(ip, '', pairedOnly: true));
+    }
+    for (final ip in rememberedAddresses) {
+      devices.putIfAbsent(
+        ip,
+        () => WirelessDevice._(ip, '', rememberedOnly: true),
+      );
     }
     final available = devices.values.where((d) => d.connected == null);
     return [

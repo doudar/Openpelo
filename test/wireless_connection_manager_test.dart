@@ -10,7 +10,10 @@ const ip = '192.168.1.172';
 const endpoint = '$ip:5555';
 const hardwareId = 'PELOTON123';
 const identityKey = '["Peloton Interactive LLC","PELOTON123"]';
+const otherKey = '["Amazon","KINDLE123"]';
 const tlsSerial = 'adb-PELOTON123-test (2)._adb-tls-connect._tcp';
+
+Map<String, String> tlsTarget(String port) => {'ip': ip, 'port': port};
 
 DeviceModel peloton({String? port}) => DeviceModel(
   serial: port == null ? tlsSerial : '$ip:$port',
@@ -174,16 +177,117 @@ void main() {
         expect(await manager.maintain([kindle]), isTrue);
         expect(await manager.maintain([kindle, peloton(port: port)]), isFalse);
         expect(adb.calls, [
-          'connect $endpoint',
+          if (port == '39001') 'connect $endpoint',
           'discover',
           'connect $ip:$port',
           'verify $ip:$port $identityKey',
         ]);
+        expect(jsonDecode(saved.last), {identityKey: tlsTarget(port)});
         adb.calls.clear();
       }
+      expect(saved.length, 2);
+    },
+  );
+
+  test(
+    'a verified TLS port survives named aliases and a quiet restart',
+    () async {
+      const port = '39001';
+      manager.restore(jsonEncode({otherKey: '192.168.1.20'}));
+      final direct = peloton(port: port);
+      expect(await manager.maintain([peloton(), direct]), isTrue);
+      expect(adb.calls, ['verify $ip:$port $identityKey']);
+      expect(jsonDecode(saved.single), {
+        identityKey: tlsTarget(port),
+        otherKey: '192.168.1.20',
+      });
+      expect(await manager.maintain([peloton()]), isTrue);
+      expect(saved, hasLength(1));
+      final restored = WirelessConnectionManager(
+        adb: adb,
+        save: (data) async => saved.add(data),
+        onBusy: busy.add,
+      )..restore(saved.single);
+      adb.calls.clear();
+      expect(restored.rememberedAddresses, {ip, '192.168.1.20'});
+      expect(await restored.retryAddress(ip, [kindle]), isTrue);
+      expect(adb.calls, [
+        'discover',
+        'connect $ip:$port',
+        'verify $ip:$port $identityKey',
+      ]);
+      expect(saved, hasLength(1));
+    },
+  );
+
+  test('retry targets one saved IP and bypasses only its backoff', () async {
+    manager.restore(jsonEncode({otherKey: '192.168.1.20', identityKey: ip}));
+    expect(await manager.maintain([]), isFalse);
+    expect(await manager.maintain([]), isFalse);
+    adb.calls.clear();
+    adb.listenerEnabled = true;
+    expect(await manager.retryAddress('192.168.1.10', []), isFalse);
+    expect(await manager.retryAddress(ip, []), isTrue);
+    expect(await manager.maintain([peloton(port: '5555')]), isFalse);
+    expect(adb.calls, ['connect $endpoint', 'verify $endpoint $identityKey']);
+  });
+
+  test(
+    'explicit connection remembers the new endpoint during backoff',
+    () async {
+      manager.restore(jsonEncode({identityKey: '192.168.1.20'}));
+      expect(await manager.maintain([]), isFalse);
+      adb.calls.clear();
+      final direct = peloton(port: '39001');
+      expect(await manager.rememberConnected(direct), isTrue);
+      expect(await manager.maintain([direct]), isFalse);
+      expect(adb.calls, ['verify $ip:39001 $identityKey']);
+      expect(jsonDecode(saved.single), {identityKey: tlsTarget('39001')});
+      expect(manager.rememberedAddresses, {ip});
+    },
+  );
+
+  test('retry leaves another live device at the saved IP untouched', () async {
+    manager.restore(jsonEncode({otherKey: tlsTarget('39001')}));
+    expect(await manager.retryAddress(ip, [peloton(port: '39001')]), isFalse);
+    expect(adb.calls, isEmpty);
+    expect(saved, isEmpty);
+  });
+
+  test(
+    'saved TLS reconnect verifies identity before trusting a silent IP',
+    () async {
+      manager.restore(jsonEncode({identityKey: tlsTarget('39001')}));
+      adb.wrongEndpoint = true;
+      expect(await manager.maintain([]), isFalse);
+      expect(adb.calls, [
+        'discover',
+        'connect $ip:39001',
+        'verify $ip:39001 $identityKey',
+        'disconnect $ip:39001',
+      ]);
       expect(saved, isEmpty);
     },
   );
+
+  test('two identities at a remembered IP prevent guessing a target', () async {
+    manager.restore(
+      jsonEncode({identityKey: tlsTarget('39001'), otherKey: ip}),
+    );
+    expect(manager.rememberedAddresses, isEmpty);
+    expect(await manager.retryAddress(ip, []), isFalse);
+    expect(await manager.maintain([]), isFalse);
+    expect(adb.calls, isEmpty);
+  });
+
+  test('ignores malformed TLS preferences', () async {
+    for (final port in ['0', '65536', '5555', 'unknown', '39001;']) {
+      manager.restore(jsonEncode({identityKey: tlsTarget(port)}));
+    }
+    expect(manager.rememberedAddresses, isEmpty);
+    expect(await manager.maintain([]), isFalse);
+    expect(adb.calls, isEmpty);
+  });
 
   for (final (reason, services) in [
     ('pairing only', [service('32000', type: '_adb-tls-pairing._tcp')]),

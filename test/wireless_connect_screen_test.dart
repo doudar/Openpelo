@@ -10,6 +10,7 @@ import 'package:openpelo/screens/wireless_connect_screen.dart';
 import 'package:openpelo/services/adb_service.dart';
 import 'package:openpelo/theme/app_theme.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _ip = '192.0.2.1';
 
@@ -31,6 +32,7 @@ class _WirelessAdb extends AdbService {
   List<DeviceModel> connected = [];
   bool timeout = false;
   bool failConnect = false;
+  String? hardwareSerial;
   String status = 'device';
 
   @override
@@ -78,11 +80,20 @@ class _WirelessAdb extends AdbService {
         ip: ip,
         port: port,
         name: 'Peloton Bike',
+        manufacturer: hardwareSerial == null ? null : 'Peloton',
+        hardwareSerial: hardwareSerial,
         transport: 'wifi',
         status: status,
       ),
     ];
   }
+
+  @override
+  Future<bool> isExpectedDevice(String serial, String identityKey) async =>
+      connected.any((d) => d.serial == serial && d.identityKey == identityKey);
+
+  @override
+  Future<void> connectLegacyWifi(String ip) => connectWifi(ip);
 
   @override
   Future<List<DeviceModel>> getConnectedDevices() async => connected;
@@ -171,6 +182,38 @@ void main() {
     expect(adb.operations, ['connect $_ip:5555']);
     expect(find.text('Connected'), findsOneWidget);
   });
+
+  testWidgets(
+    'a saved tablet stays visible and reconnects without mDNS or a PIN',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await open(tester, [tls]);
+      adb.hardwareSerial = 'tablet-1';
+      await tap(tester, 'Available');
+      expect(find.text('Connected'), findsOneWidget);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('wireless_adb_addresses'), contains('44000'));
+
+      adb.services = [];
+      adb.connected = [];
+      await tap(tester, 'Scan again');
+      expect(find.text('Connected'), findsNothing);
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.text(_ip), findsOneWidget);
+      final provider = tester
+          .element(find.byType(WirelessConnectScreen))
+          .read<AppProvider>();
+      expect(provider.selectedDevice, isNull);
+
+      adb.operations.clear();
+      await tap(tester, 'Saved');
+      expect(adb.operations, ['connect $_ip:44000']);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Saved'), findsNothing);
+      expect(find.text('Connected'), findsOneWidget);
+      expect(find.text(_ip), findsOneWidget);
+    },
+  );
 
   testWidgets('approval help follows only the tapped unauthorized device', (
     tester,

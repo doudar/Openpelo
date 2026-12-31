@@ -11,7 +11,7 @@ class WirelessConnectionManager {
   final Future<void> Function(String) save;
   final void Function(bool) onBusy;
   final DateTime Function() now;
-  final Map<String, String> _addresses = {};
+  final _addresses = <String, ({String ip, String? port})>{};
   final Map<String, String> _verifiedSerials = {};
   final Map<String, DateTime> _retryAt = {};
   final Map<String, int> _failures = {};
@@ -31,15 +31,54 @@ class WirelessConnectionManager {
       final decoded = jsonDecode(data);
       if (decoded is! Map<String, dynamic>) return;
       for (final entry in decoded.entries) {
-        if (_validIdentity(entry.key) &&
-            entry.value is String &&
-            _validIp(entry.value as String)) {
-          _addresses[entry.key] = entry.value as String;
+        if (!_validIdentity(entry.key)) continue;
+        final value = entry.value;
+        if (value is String && _validIp(value)) {
+          _addresses[entry.key] = (ip: value, port: null);
+        } else if (value case {'ip': String ip, 'port': final port}) {
+          if (_validIp(ip) && _validTlsPort('$port')) {
+            _addresses[entry.key] = (ip: ip, port: '$port');
+          }
         }
       }
     } on FormatException {
       // A damaged preference must not prevent normal USB or Wi-Fi connections.
     }
+  }
+
+  static bool _validTlsPort(String port) {
+    final number = int.tryParse(port);
+    return number != null &&
+        number >= 1 &&
+        number <= 65535 &&
+        number != 5555 &&
+        number.toString() == port;
+  }
+
+  /// Only the last verified connection port is reusable. Legacy entries
+  /// retain the original IP-only preference format.
+  Future<void> _remember(String id, String ip, String? port) async {
+    final target = (ip: ip, port: port);
+    if (_addresses[id] == target) return;
+    final updated = {..._addresses, id: target};
+    await save(
+      jsonEncode({
+        for (final entry in updated.entries)
+          entry.key: entry.value.port == null
+              ? entry.value.ip
+              : {'ip': entry.value.ip, 'port': entry.value.port},
+      }),
+    );
+    _addresses[id] = target;
+  }
+
+  Set<String> get rememberedAddresses {
+    final unique = <String>{};
+    final ambiguous = <String>{};
+    for (final target in _addresses.values) {
+      if (!unique.add(target.ip)) ambiguous.add(target.ip);
+    }
+    return unique..removeAll(ambiguous);
   }
 
   static bool _validIdentity(String value) {
@@ -75,46 +114,78 @@ class WirelessConnectionManager {
         _verifiedSerials[id] != device.serial) {
       return null;
     }
-    return _addresses[id];
+    return _addresses[id]?.ip;
   }
 
   /// Runs at most one setup/reconnect per heartbeat. The caller skips this
   /// during installs, recordings and other device operations.
-  Future<bool> maintain(List<DeviceModel> devices) async {
+  Future<bool> maintain(List<DeviceModel> devices) => _run(devices);
+
+  /// Retry only the identity previously verified at this address.
+  Future<bool> retryAddress(String ip, List<DeviceModel> devices) =>
+      _run(devices, retryIp: ip);
+
+  /// Record an explicit, successful connection immediately, even during
+  /// reconnect backoff. Never open a transport from this path.
+  Future<bool> rememberConnected(DeviceModel device) =>
+      _run([device], onlineOnly: true);
+
+  Future<bool> _run(
+    List<DeviceModel> devices, {
+    String? retryIp,
+    bool onlineOnly = false,
+  }) async {
     if (!_active || _running || adb.isMobile) return false;
+    final unique = rememberedAddresses;
+    if (retryIp != null && !unique.contains(retryIp)) return false;
+    final automatic = retryIp == null && !onlineOnly;
     _running = true;
     try {
       final candidates = <String, DeviceModel>{};
       for (final device in devices) {
         final id = device.identityKey;
-        if (id == null || !_validIdentity(id) || device.transport != 'wifi') {
+        if (id == null ||
+            !_validIdentity(id) ||
+            device.transport != 'wifi' ||
+            device.status != 'device') {
           continue;
         }
-        // Prefer the legacy endpoint if both TLS and legacy are advertised.
-        if (!candidates.containsKey(id) || device.port == '5555') {
+        // An explicit endpoint carries the connection port its alias lacks.
+        final previous = candidates[id];
+        if (previous == null ||
+            device.port == '5555' ||
+            (previous.port == null && device.port != null)) {
           candidates[id] = device;
         }
       }
       // A named mDNS transport has no IP in the ADB device list. Resolve it
       // once per connection, even if the same name returns on a new network.
-      _verifiedSerials.removeWhere(
-        (id, serial) => candidates[id]?.serial != serial,
-      );
-      final ids = {...candidates.keys, ..._addresses.keys};
+      if (automatic) {
+        _verifiedSerials.removeWhere(
+          (id, serial) => candidates[id]?.serial != serial,
+        );
+      }
+      final ids = {...candidates.keys, if (!onlineOnly) ..._addresses.keys};
       for (final id in ids) {
         if (!_active) break;
         final device = candidates[id];
-        if (_verifiedSerials.containsKey(id) ||
-            (device?.port == '5555' && _addresses[id] == device?.ip)) {
+        final target = _addresses[id];
+        if (retryIp != null && target?.ip != retryIp) continue;
+        if (device == null && !unique.contains(target?.ip)) continue;
+        if (automatic &&
+            (_verifiedSerials.containsKey(id) ||
+                (device?.port == '5555' &&
+                    target?.ip == device?.ip &&
+                    target?.port == null))) {
           _failures.remove(id);
           _retryAt.remove(id);
           continue;
         }
         final retry = _retryAt[id];
-        if (retry != null && now().isBefore(retry)) continue;
+        if (automatic && retry != null && now().isBefore(retry)) continue;
         onBusy(true);
         try {
-          return await _maintainDevice(id, device, devices);
+          return await _maintainDevice(id, device, devices, retryIp);
         } catch (error) {
           final failures = (_failures[id] ?? 0) + 1;
           _failures[id] = failures;
@@ -144,8 +215,10 @@ class WirelessConnectionManager {
     String id,
     DeviceModel? device,
     List<DeviceModel> devices,
+    String? retryIp,
   ) async {
-    String? ip = _addresses[id];
+    final previous = _addresses[id];
+    String? ip = previous?.ip;
     if (device != null) {
       if (!await adb.isExpectedDevice(device.serial, id)) {
         throw StateError('Device identity could not be verified');
@@ -156,6 +229,7 @@ class WirelessConnectionManager {
     if (ip == null || !_validIp(ip)) {
       throw StateError('No usable device WiFi address');
     }
+    if (retryIp != null && retryIp != ip) return false;
     if (!_active) return false;
     // Do not interfere with another device already using a remembered IP.
     if (devices.any(
@@ -166,31 +240,14 @@ class WirelessConnectionManager {
     )) {
       throw StateError('The saved address belongs to another device');
     }
-    if (_addresses[id] != ip && device != null) {
-      _addresses[id] = ip;
-      await save(jsonEncode(_addresses));
-    }
-    if (!_active) return false;
-
     // Keep a working TLS session. Enabling port 5555 with adb tcpip would
     // restart adbd and close the very connection we just verified.
-    var endpoint = device?.serial ?? '$ip:5555';
+    String? port = device?.port ?? (previous?.ip == ip ? previous?.port : null);
+    final String endpoint;
     if (device == null) {
-      try {
-        await adb.connectLegacyWifi(ip);
-      } catch (_) {
-        if (!_active) return false;
-        // Wireless debugging can choose a new port after a restart. Use
-        // only a unique TLS connection advertisement at the remembered IP.
-        final services = await adb.getMdnsServices();
-        if (!_active) return false;
-        final port = WirelessDevice.fromServices(
-          services,
-        ).where((d) => d.ip == ip).firstOrNull?.tlsPort;
-        if (port == null || port == '5555') rethrow;
-        endpoint = '$ip:$port';
-        await adb.connectWifi(ip, port: port);
-      }
+      port = await _reconnect(ip, port);
+      if (port == null) return false;
+      endpoint = '$ip:$port';
       // A DHCP address may now belong to a different authorized Android device.
       try {
         if (!await adb.isExpectedDevice(endpoint, id)) {
@@ -204,7 +261,11 @@ class WirelessConnectionManager {
         }
         rethrow;
       }
+    } else {
+      endpoint = device.serial;
     }
+    if (!_active) return false;
+    await _remember(id, ip, port != null && _validTlsPort(port) ? port : null);
     if (!_active) return false;
     _verifiedSerials[id] = endpoint;
     _failures.remove(id);
@@ -214,6 +275,30 @@ class WirelessConnectionManager {
       'info',
     );
     return true;
+  }
+
+  Future<String?> _reconnect(String ip, String? savedPort) async {
+    if (savedPort == null) {
+      try {
+        await adb.connectLegacyWifi(ip);
+        return '5555';
+      } catch (_) {
+        if (!_active) return null;
+      }
+    }
+    // Android can rotate its TLS port. Prefer fresh discovery and only
+    // fall back to the verified port if this address has gone quiet.
+    final services = await adb.getMdnsServices();
+    if (!_active) return null;
+    final match = WirelessDevice.fromServices(
+      services,
+    ).where((d) => d.ip == ip).firstOrNull;
+    final port = match == null ? savedPort : match.tlsPort;
+    if (port == null || !_validTlsPort(port) || port == match?.pairingPort) {
+      throw StateError('No unique Wireless debugging connection port at $ip');
+    }
+    await adb.connectWifi(ip, port: port);
+    return port;
   }
 
   void dispose() {

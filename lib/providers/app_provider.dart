@@ -104,6 +104,8 @@ class AppProvider with ChangeNotifier {
   final _pairedWirelessAddresses = <String>{};
   Set<String> get pairedWirelessAddresses =>
       Set.unmodifiable(_pairedWirelessAddresses);
+  Set<String> get rememberedWirelessAddresses =>
+      _wirelessConnections.rememberedAddresses;
   String? verifiedWirelessAddressFor(DeviceModel device) =>
       _wirelessConnections.verifiedAddressFor(device);
   Map<String, AppModel> availableApps = {};
@@ -262,6 +264,7 @@ class AppProvider with ChangeNotifier {
       }
     }
     _wirelessConnections.restore(prefs.getString('wireless_adb_addresses'));
+    if (!_disposed && rememberedWirelessAddresses.isNotEmpty) notifyListeners();
     await _adbService.init();
   }
 
@@ -620,18 +623,27 @@ class AppProvider with ChangeNotifier {
 
   // Return this scan's results before Wi-Fi deduplication. A skipped scan
   // cannot confirm a new connection from the previous device list.
-  Future<List<DeviceModel>> _checkDevices({bool silent = false}) async {
+  Future<List<DeviceModel>> _checkDevices({
+    bool silent = false,
+    String? retryAddress,
+  }) async {
     if (_isCheckingDevices || _disposed || usingLocalDevice) return const [];
     _isCheckingDevices = true;
     try {
       var detected = await _adbService.getConnectedDevices();
       if (_disposed || usingLocalDevice) return const [];
       var ready = detected.where((d) => d.status == 'device').toList();
-      if (!isBusy && !isRecording && !_screenStreamActive) {
-        if (await _wirelessConnections.maintain(ready)) {
-          detected = await _adbService.getConnectedDevices();
-          ready = detected.where((d) => d.status == 'device').toList();
-        }
+      var refresh = false;
+      if (retryAddress != null) {
+        await _wirelessConnections.retryAddress(retryAddress, ready);
+        // An unsuccessful retry may still have produced an approval prompt.
+        refresh = true;
+      } else if (!isBusy && !isRecording && !_screenStreamActive) {
+        refresh = await _wirelessConnections.maintain(ready);
+      }
+      if (refresh && !_disposed && !usingLocalDevice) {
+        detected = await _adbService.getConnectedDevices();
+        ready = detected.where((d) => d.status == 'device').toList();
       }
       if (_disposed || usingLocalDevice) return const [];
       final unavailable = detected
@@ -1834,6 +1846,32 @@ class AppProvider with ChangeNotifier {
       'then tap the tile to retry. If Developer options is hidden, open Setup guide '
       'on the home screen.';
 
+  Future<String> retryRememberedWireless(String ip) async {
+    if (isBusy ||
+        usingLocalDevice ||
+        !rememberedWirelessAddresses.contains(ip)) {
+      return 'Wireless connection failed for $ip. Scan again and retry.';
+    }
+    _setBusy(true);
+    try {
+      final detected = await _checkDevices(silent: true, retryAddress: ip);
+      if (detected.any((d) => verifiedWirelessAddressFor(d) == ip)) {
+        return 'Connected to $ip.';
+      }
+      if (detected.any(
+        (d) =>
+            d.transport == 'wifi' && d.ip == ip && d.status == 'unauthorized',
+      )) {
+        return 'Wireless connection failed: $ip is unauthorized. $wirelessApprovalHelp';
+      }
+      return 'Wireless connection failed for $ip. Wake the tablet, check that '
+          'both devices are on the same Wi-Fi and turn on Wireless debugging. '
+          'Then tap the tile to retry.';
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   Future<String> connectWireless(
     String ip,
     String port,
@@ -1908,13 +1946,17 @@ class AppProvider with ChangeNotifier {
       // Check this exact endpoint before the UI merges duplicate transports.
       await Future.delayed(const Duration(seconds: 2));
       final detected = await _checkDevices();
-      final status = detected
+      final target = detected
           .where((d) => d.transport == 'wifi' && d.serial == endpoint)
-          .firstOrNull
-          ?.status;
-      if (status == 'device') return 'Connected to $endpoint.';
+          .firstOrNull;
+      if (target != null && target.status == 'device') {
+        // Save the verified connection port now, even if the app closes
+        // before the next background device check.
+        await _wirelessConnections.rememberConnected(target);
+        return 'Connected to $endpoint.';
+      }
 
-      final reason = switch (status ??
+      final reason = switch (target?.status ??
           (authenticationFailed ? 'unauthorized' : null)) {
         'unauthorized' => '$endpoint is unauthorized. $wirelessApprovalHelp',
         'offline' =>

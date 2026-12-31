@@ -96,6 +96,31 @@ void main() {
     expect(tile.pairedOnly, isFalse);
   });
 
+  test('restored addresses are only a fallback when no live row exists', () {
+    final saved = WirelessDevice.fromServices(
+      [],
+      rememberedAddresses: {_ip},
+    ).single;
+    expect(saved.rememberedOnly, isTrue);
+    expect(saved.connected, isNull);
+    expect(saved.connectionPort, isNull);
+    for (final row in [direct, unauthorized, offline]) {
+      final tile = WirelessDevice.fromServices(
+        [],
+        connected: [row],
+        rememberedAddresses: {_ip},
+      ).single;
+      expect(tile.rememberedOnly, isFalse);
+      expect(tile.ip, _ip);
+    }
+    final tile = WirelessDevice.fromServices(
+      [pairing],
+      rememberedAddresses: {_ip},
+    ).single;
+    expect(tile.offersPairing, isTrue);
+    expect(tile.rememberedOnly, isFalse);
+  });
+
   test('prefers the explicit address over the duplicate mDNS transport', () {
     for (final active in [
       [mdns, direct],

@@ -177,7 +177,9 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
 
     if (device != null &&
         !device.offersPairing &&
-        (device.pairedOnly || device.connectionPort != null)) {
+        (device.pairedOnly ||
+            device.rememberedOnly ||
+            device.connectionPort != null)) {
       await _reconnect(device.ip, device.connectionPort);
       return;
     }
@@ -254,9 +256,13 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
     try {
       String message;
       if (!manual && details.code.isEmpty) {
-        message = details.connectionPort.isEmpty
-            ? await _connectPaired(provider, ip)
-            : await _tryPairedPort(provider, ip, details.connectionPort);
+        if (details.connectionPort.isNotEmpty) {
+          message = await _tryPairedPort(provider, ip, details.connectionPort);
+        } else if (provider.rememberedWirelessAddresses.contains(ip)) {
+          message = await provider.retryRememberedWireless(ip);
+        } else {
+          message = await _connectPaired(provider, ip);
+        }
       } else {
         var paired = false;
         message = await provider.connectWireless(
@@ -448,6 +454,7 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
       WirelessDevice.fromServices(
         [..._services, ..._legacy],
         pairedAddresses: provider.pairedWirelessAddresses,
+        rememberedAddresses: provider.rememberedWirelessAddresses,
         verifiedAddressFor: provider.verifiedWirelessAddressFor,
         connected: [
           ...provider.devices,
@@ -621,6 +628,7 @@ class _DeviceTile extends StatelessWidget {
         Icons.check_circle_outline,
       ),
       WirelessDevice(pairedOnly: true) => ('Paired', Icons.link),
+      WirelessDevice(rememberedOnly: true) => ('Saved', Icons.history),
       WirelessDevice(offersPairing: true) => (
         'Ready to pair',
         Icons.pin_outlined,
@@ -664,7 +672,7 @@ class _DeviceTile extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                device?.pairedOnly == true
+                device?.pairedOnly == true || device?.rememberedOnly == true
                     ? (waiting ? 'Looking for tablet…' : 'Tap to reconnect')
                     : device?.title ?? 'Enter manually',
                 maxLines: 1,
