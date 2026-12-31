@@ -18,7 +18,7 @@
         },
         {
             "title": "Use a connected device",
-            "description": "If the tile says Paired, keep Wireless debugging on. OpenPelo keeps looking for your tablet. Tap the green Connected tile to use it. To reconnect later, tap Available."
+            "description": "If the tile says Paired, keep Wireless debugging on. OpenPelo keeps looking for your tablet. Tap the green Connected tile to use it. To reconnect later, tap Saved or Available."
         },
         {
             "title": "If your tablet is missing",

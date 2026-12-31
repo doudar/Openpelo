@@ -6,6 +6,7 @@ import 'package:openpelo/models/device_model.dart';
 import 'package:openpelo/models/device_resources.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/services/adb_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _SetupAdb extends AdbService {
   _SetupAdb() : super(onLog: (_, _) {});
@@ -41,6 +42,10 @@ class _SetupAdb extends AdbService {
   Future<List<DeviceModel>> getConnectedDevices() async => detected;
 
   @override
+  Future<bool> isExpectedDevice(String serial, String identityKey) async =>
+      detected.any((d) => d.serial == serial && d.identityKey == identityKey);
+
+  @override
   Future<DeviceResources> getDeviceResources(String serial) async =>
       const DeviceResources();
 }
@@ -49,6 +54,7 @@ void main() {
   late _SetupAdb adb;
   late AppProvider provider;
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     adb = _SetupAdb();
     provider = AppProvider(adbService: adb);
   });
