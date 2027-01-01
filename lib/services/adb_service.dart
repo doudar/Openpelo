@@ -2069,9 +2069,10 @@ class AdbService {
   }) async {
     // The trailing slash follows the /sdcard link. find can't open some app
     // folders, so its exit code isn't a failure when it still lists files.
+    // find passes each path to stat directly, without another shell.
     final command =
         'find /sdcard/ -type f -size +${minBytes - 1}c '
-        "-exec stat -c '%s %y %n' {} +";
+        "-exec stat -c '%s %y %n' '{}' +";
     if (_usesDartClient) {
       if (_connectedIp == null) throw Exception('Not connected.');
       return parseLargeFiles(

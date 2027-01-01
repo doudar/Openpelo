@@ -79,7 +79,7 @@ void main() {
     expect(await provider.findLargeFiles('bike'), hasLength(3));
     expect(
       adb.commands.single,
-      "find /sdcard/ -type f -size +10485759c -exec stat -c '%s %y %n' {} +",
+      "find /sdcard/ -type f -size +10485759c -exec stat -c '%s %y %n' '{}' +",
     );
     adb.find = ProcessResult(1, 1, '', 'find: /sdcard/x: Permission denied');
     expect(await provider.findLargeFiles('bike'), isEmpty);
