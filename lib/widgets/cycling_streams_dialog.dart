@@ -14,7 +14,7 @@ import '../services/sunshine_install.dart';
 import 'draggable_dialog.dart';
 import 'screen_mirror_dialog.dart';
 
-enum _Step { games, sunshine, peloton, done }
+enum _Step { games, sunshine, peloton, done, checking, installed }
 
 class CyclingStreamsDialog extends StatefulWidget {
   const CyclingStreamsDialog({super.key, this.installer, this.createApi});
@@ -40,7 +40,7 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
   final _password = TextEditingController();
   final _pin = TextEditingController();
   final _scroll = ScrollController();
-  _Step _step = _Step.games;
+  _Step _step = _Step.checking;
   String? _progress;
   String? _error;
   String? _notice;
@@ -63,12 +63,13 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
   Map<String, int> _ids = {};
   String? _addresses;
   DeviceModel? _target;
+  DeviceModel? _editingDevice;
   bool _confirmed = false;
 
   @override
   void initState() {
     super.initState();
-    _scan();
+    _scan(checkIcons: true);
   }
 
   @override
@@ -123,16 +124,65 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
     });
   }
 
-  void _scan() => _run('Looking for installed apps…', () async {
-    final detected = await _install.detectGames();
-    if (!mounted) return;
-    for (final entry in detected.entries) {
-      if (_paths[entry.key]!.text.isEmpty) {
-        _paths[entry.key]!.text = entry.value;
-        _selected.add(entry.key);
+  void _scan({bool checkIcons = false}) => _run(
+    'Checking installed apps and stream icons…',
+    () async {
+      if (checkIcons) _go(_Step.checking);
+      try {
+        final detected = await _install.detectGames();
+        if (!mounted) return;
+        for (final entry in detected.entries) {
+          if (_paths[entry.key]!.text.isEmpty) {
+            _paths[entry.key]!.text = entry.value;
+            _selected.add(entry.key);
+          }
+        }
+        if (!checkIcons) return;
+        final app = context.read<AppProvider>();
+        final device = app.selectedDevice;
+        if (device == null || app.usingLocalDevice) return;
+
+        // Native Moonlight pins are only meaningful for a known host and game.
+        // The helper's launcher aliases are visible even with Sunshine offline.
+        SavedStreams? saved;
+        if (_selected.isNotEmpty) {
+          try {
+            final commands = await _commands();
+            if (!mounted || app.selectedDevice != device) return;
+            saved = await app.savedStreams(device, commands);
+          } on FormatException {
+            // An old game path must not hide the icons already on the tablet.
+          }
+        }
+        if (!mounted || app.selectedDevice != device) return;
+        final shortcuts =
+            saved?.shortcuts ??
+            MoonlightShortcuts(
+              launcherGames: await app.installedStreamIcons(device),
+            );
+        if (!mounted || app.selectedDevice != device || app.usingLocalDevice) {
+          return;
+        }
+        _ids = saved?.games ?? {};
+        _shortcuts = shortcuts;
+        if (shortcuts.launcherGames.isEmpty && _pinned.isEmpty) return;
+        _target = device;
+        _savedHost = saved?.hostName;
+        _step = _Step.installed;
+      } finally {
+        if (_step == _Step.checking) _step = _Step.games;
       }
-    }
-  });
+    },
+  );
+
+  void _editGames() {
+    _editingDevice = _target;
+    _selected
+      ..clear()
+      ..addAll(_shortcuts.launcherGames)
+      ..addAll(_pinned);
+    _go(_Step.games);
+  }
 
   Future<void> _choose(String name) async {
     final extension = Platform.isWindows
@@ -442,7 +492,78 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
     );
   }
 
-  List<Widget> _games() => [
+  List<Widget> _installed(AppProvider app) {
+    final device = _target;
+    if (device == null || device != app.selectedDevice) {
+      return [
+        const Text(
+          'The selected Peloton changed. Check the current tablet for stream icons.',
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: _busy ? null : () => _scan(checkIcons: true),
+            child: const Text('Check again'),
+          ),
+        ),
+      ];
+    }
+    final theme = Theme.of(context);
+    final launcher = _shortcuts.launcherGames;
+    final pinned = _pinned;
+    return [
+      Text(device.displayName, style: theme.textTheme.bodyMedium),
+      const SizedBox(height: 12),
+      for (final game in SunshineInstall.games)
+        if (launcher.contains(game) || pinned.contains(game))
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: _icon(game, 38),
+            title: Text(game),
+            subtitle: Text(
+              launcher.contains(game)
+                  ? 'In the app drawer'
+                  : 'Pinned in Moonlight',
+            ),
+            trailing: Icon(
+              Icons.check_circle_outline,
+              color: theme.colorScheme.primary,
+            ),
+          ),
+      const Divider(height: 26),
+      if (_savedHost != null)
+        Text(
+          'Moonlight remembers $_savedHost. Keep Sunshine running while you ride.',
+        )
+      else
+        const Text(
+          'OpenPelo can see the icons on this tablet. It couldn’t verify the connection to this computer.',
+        ),
+      const SizedBox(height: 8),
+      const Text(
+        'Tap an icon on the Peloton to start a ride. Choose Edit games to add games or repair links to this computer.',
+      ),
+      const SizedBox(height: 12),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          onPressed: _busy || app.isBusy
+              ? null
+              : () => _openRemote(device, _savedHost ?? 'this computer'),
+          icon: const Icon(Icons.desktop_windows_outlined, size: 18),
+          label: const Text('Open Remote'),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _games(AppProvider app) => [
+    if (app.selectedDevice == null) ...[
+      const Text(
+        'Already installed icons? Connect your Peloton and choose Scan again to check them.',
+      ),
+      const SizedBox(height: 10),
+    ],
     const Text(
       'Use the download links to install your apps on this computer. Open each one, sign in, let it update, then close it. Scan again or browse to select the apps you want to stream.',
     ),
@@ -721,7 +842,17 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
   Widget build(BuildContext context) {
     final app = context.watch<AppProvider>();
     final theme = Theme.of(context);
+    final checking = _step == _Step.checking;
     final (title, action, enabled, next) = switch (_step) {
+      _Step.checking => ('Checking your streams…', 'Done', false, () {}),
+      _Step.installed => (
+        _target == app.selectedDevice
+            ? 'Stream icons already installed'
+            : 'Check your Peloton',
+        'Done',
+        true,
+        () => Navigator.pop(context),
+      ),
       _Step.games => (
         'Choose your cycling apps',
         'Continue',
@@ -758,66 +889,89 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
       ),
     };
     return PopScope(
-      canPop: !_busy,
+      canPop: checking || !_busy,
       child: DraggableDialog(
         width: 640,
-        height: _step == _Step.done ? 495 : 695,
+        height: switch (_step) {
+          _Step.checking => 176,
+          _Step.done => 495,
+          _Step.installed => 605,
+          _ => 695,
+        },
         leading: Icon(Icons.cast, color: theme.colorScheme.primary),
         title: Text('Cycling streams', style: theme.textTheme.titleLarge),
         actions: [
           IconButton(
             tooltip: 'Close',
             icon: const Icon(Icons.close),
-            onPressed: _busy ? null : () => Navigator.pop(context),
+            onPressed: _busy && !checking ? null : () => Navigator.pop(context),
           ),
         ],
-        footer: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Divider(height: 1),
-            if (_error ?? _notice ?? _progress case final message?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                child: Text(
-                  message,
-                  style: TextStyle(
-                    color: _error == null ? null : theme.colorScheme.error,
-                  ),
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
+        footer: checking
+            ? null
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_step == _Step.games)
-                    TextButton.icon(
-                      icon: const Icon(Icons.refresh, size: 18),
-                      label: const Text('Scan again'),
-                      onPressed: _busy ? null : _scan,
+                  const Divider(height: 1),
+                  if (_error ?? _notice ?? _progress case final message?)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                      child: Text(
+                        message,
+                        style: TextStyle(
+                          color: _error == null
+                              ? null
+                              : theme.colorScheme.error,
+                        ),
+                      ),
                     ),
-                  if (_step == _Step.sunshine || _step == _Step.peloton)
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => _go(
-                              _savedHost != null
-                                  ? _Step.games
-                                  : _Step.values[_step.index - 1],
-                            ),
-                      child: const Text('Back'),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
                     ),
-                  FilledButton(
-                    onPressed: enabled && !_busy ? next : null,
-                    child: Text(action),
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      children: [
+                        if (_step == _Step.installed &&
+                            _target == app.selectedDevice)
+                          TextButton(
+                            onPressed: _busy ? null : _editGames,
+                            child: const Text('Edit games'),
+                          ),
+                        if (_step == _Step.games)
+                          TextButton.icon(
+                            icon: const Icon(Icons.refresh, size: 18),
+                            label: const Text('Scan again'),
+                            onPressed: _busy
+                                ? null
+                                : () => _scan(
+                                    checkIcons:
+                                        app.selectedDevice != _editingDevice,
+                                  ),
+                          ),
+                        if (_step == _Step.sunshine || _step == _Step.peloton)
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _go(
+                                    _savedHost != null
+                                        ? _Step.games
+                                        : _Step.values[_step.index - 1],
+                                  ),
+                            child: const Text('Back'),
+                          ),
+                        FilledButton(
+                          onPressed: enabled && !_busy ? next : null,
+                          child: Text(action),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
         child: Column(
           children: [
             if (_busy)
@@ -831,7 +985,7 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_step != _Step.done) ...[
+                    if (_step.index < _Step.done.index) ...[
                       Wrap(
                         spacing: 24,
                         runSpacing: 8,
@@ -846,7 +1000,9 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
                     Text(title, style: theme.textTheme.titleLarge),
                     const SizedBox(height: 10),
                     ...switch (_step) {
-                      _Step.games => _games(),
+                      _Step.checking => const <Widget>[],
+                      _Step.installed => _installed(app),
+                      _Step.games => _games(app),
                       _Step.sunshine => _sunshine(),
                       _Step.peloton => _peloton(app),
                       _Step.done => _done(),

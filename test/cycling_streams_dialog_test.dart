@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,14 +27,18 @@ class _Tablet extends AppProvider {
   String? host;
   DeviceModel? mirrored;
   MoonlightShortcuts shortcuts = const MoonlightShortcuts();
+  Completer<Set<String>>? pendingIcons;
+  @override
+  Future<Set<String>> installedStreamIcons(DeviceModel target) async =>
+      pendingIcons?.future ?? shortcuts.launcherGames;
 
   @override
   Future<SavedStreams?> savedStreams(
     DeviceModel target,
     Map<String, String> commands,
   ) async {
-    expect(commands, {'Zwift': r'"C:\Zwift\ZwiftLauncher.exe"'});
     if (!shortcuts.hasHost) return null;
+    expect(commands, {'Zwift': r'"C:\Zwift\ZwiftLauncher.exe"'});
     return SavedStreams(await _Host().hostUuid(), 'RIDE-PC', {
       'Zwift': 1355699539,
     }, shortcuts);
@@ -188,6 +194,102 @@ void main() {
     expect(api.saved, {'Zwift (OpenPelo)': r'"C:\Zwift\ZwiftLauncher.exe"'});
   }
 
+  testWidgets(
+    'opening setup lists all installed icons even if the PC games are missing',
+    (tester) async {
+      installer.found = false;
+      app.shortcuts = const MoonlightShortcuts(
+        launcherGames: {'ROUVY', 'Zwift', 'MyWhoosh'},
+      );
+      await show(tester);
+      expect(find.text('Stream icons already installed'), findsOneWidget);
+      expect(find.text('Choose your cycling apps'), findsNothing);
+      expect(find.text('Continue'), findsNothing);
+      expect(find.text('Done'), findsOneWidget);
+      for (final name in SunshineInstall.games) {
+        expect(find.text(name), findsOneWidget);
+      }
+      expect(find.textContaining('couldn’t verify'), findsOneWidget);
+      expect(app.prepared, isNull);
+      expect(app.icons, isNull);
+      expect(api.saved, isNull);
+      expect(installer.installed, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Edit games keeps the existing selection instead of adding detected games',
+    (tester) async {
+      app.shortcuts = const MoonlightShortcuts(launcherGames: {'ROUVY'});
+      await show(tester);
+      expect(find.text('ROUVY'), findsOneWidget);
+      expect(find.text('Zwift'), findsNothing);
+      await tap(tester, 'Edit games');
+      expect(find.text('Choose your cycling apps'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<Checkbox>(find.byType(Checkbox))
+            .map((box) => box.value),
+        [true, false, false],
+      );
+      expect(app.icons, isNull);
+    },
+  );
+
+  testWidgets(
+    'a device change during the initial scan cannot show another tablet’s icons',
+    (tester) async {
+      app.pendingIcons = Completer<Set<String>>();
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: app,
+          child: MaterialApp(home: CyclingStreamsDialog(installer: installer)),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Choose your cycling apps'), findsNothing);
+      app.switchDevice(null);
+      app.pendingIcons!.complete({'Zwift'});
+      await tester.pumpAndSettle();
+      expect(find.text('Stream icons already installed'), findsNothing);
+      expect(find.text('Choose your cycling apps'), findsOneWidget);
+      expect(app.icons, isNull);
+    },
+  );
+
+  testWidgets(
+    'disconnecting hides an existing icon summary and offers another scan',
+    (tester) async {
+      app.shortcuts = const MoonlightShortcuts(launcherGames: {'Zwift'});
+      await show(tester);
+      app.switchDevice(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Open Remote'), findsNothing);
+      expect(find.text('Edit games'), findsNothing);
+      await tap(tester, 'Check again');
+      expect(find.text('Choose your cycling apps'), findsOneWidget);
+      expect(app.icons, isNull);
+    },
+  );
+
+  testWidgets(
+    'Scan again checks icons on a tablet connected after opening setup',
+    (tester) async {
+      app.selectedDevice = null;
+      app.shortcuts = const MoonlightShortcuts(launcherGames: {'Zwift'});
+      await show(tester);
+      expect(find.textContaining('Already installed icons?'), findsOneWidget);
+      app.switchDevice(_peloton);
+      await tester.pumpAndSettle();
+      await tap(tester, 'Scan again');
+      expect(find.text('Stream icons already installed'), findsOneWidget);
+      await tap(tester, 'Edit games');
+      await tap(tester, 'Scan again');
+      expect(find.text('Choose your cycling apps'), findsOneWidget);
+      expect(app.icons, isNull);
+    },
+  );
+
   testWidgets('reuses a saved PC and updates the fixed app drawer icons', (
     tester,
   ) async {
@@ -196,6 +298,11 @@ void main() {
       launcherGames: {'Zwift'},
     );
     await show(tester);
+    expect(find.text('Stream icons already installed'), findsOneWidget);
+    expect(find.textContaining('RIDE-PC'), findsOneWidget);
+    expect(find.text('Update icons'), findsNothing);
+    expect(app.icons, isNull);
+    await tap(tester, 'Edit games');
     await tap(tester, 'Continue');
     expect(find.text('Check Moonlight'), findsOneWidget);
     expect(find.textContaining('RIDE-PC'), findsOneWidget);
@@ -245,6 +352,8 @@ void main() {
         pinnedIds: {1355699539},
       );
       await show(tester);
+      expect(find.text('Pinned in Moonlight'), findsOneWidget);
+      await tap(tester, 'Edit games');
       await tap(tester, 'Continue');
       if (alsoAdd) {
         await tap(tester, 'Also show pinned games in the app drawer');

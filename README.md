@@ -468,6 +468,12 @@ Both devices need to be on the same local network for streaming, even when
 you use USB for setup. Use a tablet launcher that shows sideloaded apps,
 such as Lawnchair.
 
+If you’ve already set up streams, connect the Peloton before opening
+**Set up Game Streams**. OpenPelo lists the existing app drawer icons and
+any matching Moonlight pins it can verify. Select **Done** to keep them
+unchanged or **Edit games** to add games or repair links. OpenPelo can
+still see app drawer icons when Sunshine is offline.
+
 ![Cycling streams setup showing download links, a detected Zwift launcher and the icons that will appear on the tablet](./images/screenshots/cycling-streams.png)
 
 1. Follow the download links for [ROUVY](https://account.rouvy.com/get-started),

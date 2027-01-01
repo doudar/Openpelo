@@ -91,20 +91,24 @@ class MoonlightShortcuts {
         }
       }
     }
+    return MoonlightShortcuts(
+      hasHost: host,
+      pinnedIds: pinned,
+      launcherGames: _parseLauncherGames(activities),
+    );
+  }
+
+  static Set<String> _parseLauncherGames(String activities) {
     final components = const LineSplitter()
         .convert(activities)
         .map((line) => line.trim())
         .toSet();
-    return MoonlightShortcuts(
-      hasHost: host,
-      pinnedIds: pinned,
-      launcherGames: {
-        for (final game in SunshineInstall.games)
-          if (components.contains('$package/.$game') ||
-              components.contains('$package/$package.$game'))
-            game,
-      },
-    );
+    return {
+      for (final game in SunshineInstall.games)
+        if (components.contains('$package/.$game') ||
+            components.contains('$package/$package.$game'))
+          game,
+    };
   }
 
   static Future<String> _query(
@@ -138,22 +142,31 @@ class MoonlightShortcuts {
       '-p',
       'com.limelight',
     ]);
-    final activities = await _query(adb, serial, [
-      'cmd',
-      'package',
-      'query-activities',
-      '--brief',
-      '--user',
-      '0',
-      '-a',
-      'android.intent.action.MAIN',
-      '-c',
-      'android.intent.category.LAUNCHER',
-      '-p',
-      package,
-    ]);
+    final activities = await _launcherActivities(adb, serial);
     return MoonlightShortcuts.parse(uuid, dump, activities);
   }
+
+  /// Enabled launcher aliases identify games, but do not identify their host.
+  static Future<Set<String>> readLauncherGames(
+    AdbService adb,
+    String serial,
+  ) async => _parseLauncherGames(await _launcherActivities(adb, serial));
+
+  static Future<String> _launcherActivities(AdbService adb, String serial) =>
+      _query(adb, serial, [
+        'cmd',
+        'package',
+        'query-activities',
+        '--brief',
+        '--user',
+        '0',
+        '-a',
+        'android.intent.action.MAIN',
+        '-c',
+        'android.intent.category.LAUNCHER',
+        '-p',
+        package,
+      ]);
 
   static Future<bool> hasCurrentHelper(AdbService adb, String serial) async {
     final result = await _query(adb, serial, [

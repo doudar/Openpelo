@@ -18,6 +18,9 @@ const _package = 'com.doudar.openpelo.streams';
 const _apk = '/data/app/~~I3+abc==/$_package-Xy4_vA==/base.apk';
 const _pathQuery = '-s bike shell pm path --user 0 $_package';
 const _hashQuery = '-s bike shell sha256sum $_apk';
+const _launcherQuery =
+    '-s bike shell cmd package query-activities --brief --user 0 '
+    '-a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p $_package';
 const _install = 'install bike stream-icons.apk';
 const _configure =
     '-s bike shell am broadcast --include-stopped-packages --user 0 '
@@ -68,6 +71,8 @@ class _Adb extends AdbService {
   String packagePath = '';
   String digest = MoonlightShortcuts.helperSha256;
   int shortcutExitCode = 0;
+  int launcherExitCode = 0;
+  String activities = '  $_package/.ROUVY\n';
   void Function()? onHash;
   String reply = 'Broadcast completed: result=1, data="OPENPELO_CONFIGURED"';
   String installResult = 'Success';
@@ -110,7 +115,8 @@ ShortcutInfo {id=${_uuid}1355699539, flags=0x2, packageName=com.limelight}
 ''', '');
     }
     if (args[3] == 'cmd') {
-      return ProcessResult(0, 0, '  $_package/.ROUVY\n', '');
+      expect(logOutput, isFalse);
+      return ProcessResult(0, launcherExitCode, activities, '');
     }
     if (args[3] == 'pm') {
       return ProcessResult(0, 0, packagePath, '');
@@ -217,12 +223,83 @@ void main() {
         expect(result.launcherGames, {'ROUVY'});
         expect(adb.actions, [
           '-s bike shell dumpsys shortcut --user 0 -p com.limelight',
-          '-s bike shell cmd package query-activities --brief --user 0 '
-              '-a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p $_package',
+          _launcherQuery,
         ]);
       },
     );
   }
+
+  group('installedStreamIcons', () {
+    test(
+      'reads only enabled helper aliases without a Moonlight host',
+      () async {
+        adb.activities =
+            '''
+  $_package/.ROUVY
+  $_package/$_package.Zwift
+  $_package/.Zwift
+  $_package/.Unknown
+  another.package/.MyWhoosh
+''';
+        final icons = provider.installedStreamIcons(_bike);
+        expect(provider.isBusy, isFalse);
+        expect(await icons, {'ROUVY', 'Zwift'});
+        expect(adb.actions, [_launcherQuery]);
+      },
+    );
+
+    test('can read during another operation without blocking it', () async {
+      existingMoonlight(315);
+      final launch = provider.prepareMoonlight(_bike);
+      expect(provider.isBusy, isTrue);
+      final icons = provider.installedStreamIcons(_bike);
+      expect(provider.isBusy, isTrue);
+      expect(await icons, {'ROUVY'});
+      await launch;
+      expect(adb.actions, [
+        'scan bike',
+        _launcherQuery,
+        'launch bike com.limelight',
+      ]);
+    });
+
+    test('ignores partial output from a failed query', () async {
+      adb.launcherExitCode = 1;
+      expect(await provider.installedStreamIcons(_bike), isEmpty);
+      expect(adb.actions, [_launcherQuery]);
+    });
+
+    test('skips local, offline and unselected devices', () async {
+      for (final device in [
+        DeviceModel(serial: 'local', status: 'device', transport: 'local'),
+        DeviceModel(serial: 'bike', status: 'offline', transport: 'usb'),
+      ]) {
+        provider.selectedDevice = device;
+        expect(await provider.installedStreamIcons(device), isEmpty);
+      }
+      expect(await provider.installedStreamIcons(_bike), isEmpty);
+      expect(adb.actions, isEmpty);
+    });
+
+    test('discards results after the selection changes', () async {
+      final icons = provider.installedStreamIcons(_bike);
+      provider.selectedDevice = null;
+      expect(await icons, isEmpty);
+      expect(adb.actions, [_launcherQuery]);
+    });
+
+    test(
+      'discards pending results and skips new reads after disposal',
+      () async {
+        final app = AppProvider(adbService: adb)..selectedDevice = _bike;
+        final icons = app.installedStreamIcons(_bike);
+        app.dispose();
+        expect(await icons, isEmpty);
+        expect(await app.installedStreamIcons(_bike), isEmpty);
+        expect(adb.actions, [_launcherQuery]);
+      },
+    );
+  });
 
   test(
     'checks and installs the bundled APK and sends typed IDs to the selected bike',

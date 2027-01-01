@@ -1568,13 +1568,27 @@ class AppProvider with ChangeNotifier {
     return installedCount;
   }
 
+  bool _isCurrentStreamTarget(DeviceModel target) =>
+      !_disposed &&
+      !usingLocalDevice &&
+      target == selectedDevice &&
+      target.transport != 'local';
+
   void _checkStreamTarget(DeviceModel target) {
-    if (_disposed ||
-        usingLocalDevice ||
-        target != selectedDevice ||
-        target.transport == 'local') {
+    if (!_isCurrentStreamTarget(target)) {
       throw StateError('Reconnect and select the same Peloton to continue.');
     }
+  }
+
+  Future<Set<String>> installedStreamIcons(DeviceModel target) async {
+    if (!_isCurrentStreamTarget(target) || target.status != 'device') {
+      return const {};
+    }
+    final games = await MoonlightShortcuts.readLauncherGames(
+      _adbService,
+      target.serial,
+    );
+    return _isCurrentStreamTarget(target) ? games : const {};
   }
 
   Future<SavedStreams?> savedStreams(

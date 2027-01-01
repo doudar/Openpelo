@@ -26,6 +26,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _ScreenshotProvider extends AppProvider {
   @override
+  Future<Set<String>> installedStreamIcons(DeviceModel target) async =>
+      const {};
+
+  @override
   Future<SavedStreams?> savedStreams(
     DeviceModel target,
     Map<String, String> commands,
