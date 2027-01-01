@@ -8,6 +8,7 @@ import '../models/device_file_model.dart';
 import '../providers/app_provider.dart';
 import '../services/adb_service.dart';
 import '../services/device_file_parser.dart';
+import '../services/peloton_restore.dart';
 
 part 'app_tools.dart';
 part 'device_tools.dart';
