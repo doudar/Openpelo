@@ -1098,13 +1098,7 @@ class AdbService {
         serial,
         includeSystemApps: includeSystemApps,
       );
-      apps.sort((a, b) {
-        final labelCompare = a.label.toLowerCase().compareTo(
-          b.label.toLowerCase(),
-        );
-        if (labelCompare != 0) return labelCompare;
-        return a.packageName.compareTo(b.packageName);
-      });
+      apps.sort(InstalledAppModel.byLabel);
       return apps;
     } catch (e) {
       onLog("Failed to list installed apps: $e", 'error');

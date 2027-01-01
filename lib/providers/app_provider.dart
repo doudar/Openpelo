@@ -19,6 +19,7 @@ import '../services/usb_diagnostics.dart';
 import '../services/wireless_connection_manager.dart';
 import '../services/config_service.dart';
 import '../services/catalog_service.dart';
+import '../services/catalog_app_names.dart';
 import '../services/apk_probe_transport.dart';
 import '../services/app_categories.dart' as categories;
 import '../services/scrcpy_service.dart';
@@ -110,6 +111,7 @@ class AppProvider with ChangeNotifier {
   String? verifiedWirelessAddressFor(DeviceModel device) =>
       _wirelessConnections.verifiedAddressFor(device);
   Map<String, AppModel> availableApps = {};
+  Map<String, String> _catalogAppNames = {};
   String _selectedAppCategory = 'Recommended';
   AppStatusFilter _appStatusFilter = AppStatusFilter.all;
   AppStatusFilter get appStatusFilter => _appStatusFilter;
@@ -850,6 +852,7 @@ class AppProvider with ChangeNotifier {
     notifyListeners();
     try {
       final sources = await _configService.loadApps();
+      _catalogAppNames = catalogAppNames(sources.values);
       final catalog = await _catalogService.refresh(
         target.transport == 'local' || _adbService.supportsSplitInstalls
             ? sources.values
@@ -863,6 +866,10 @@ class AppProvider with ChangeNotifier {
         return;
       }
       availableApps = catalog.forDevice(target);
+      // Checked entries can report a package that the catalog doesn't list.
+      _catalogAppNames = catalogAppNames(
+        {...sources, ...catalog.verifiedApps}.values,
+      );
       catalogUnavailable = catalog.unavailable;
       final hidden = catalog.verifiedApps.length - availableApps.length;
       catalogStatus =
@@ -2282,10 +2289,11 @@ class AppProvider with ChangeNotifier {
             : "Scanning user-installed apps...",
         'info',
       );
-      return await _adbService.listInstalledApps(
+      final apps = await _adbService.listInstalledApps(
         selectedDevice!.serial,
         includeSystemApps: includeSystemApps,
       );
+      return withCatalogNames(apps, _catalogAppNames);
     } catch (e) {
       _onLog("Error listing installed apps: $e", 'error');
       return [];
