@@ -5,7 +5,7 @@ import '../models/device_resources.dart';
 
 /// A concise, read-only summary of the currently selected Android device.
 class DeviceCapabilitiesTile extends StatelessWidget {
-  final DeviceModel? device;
+  final DeviceModel device;
   final DeviceResources resources;
   final bool refreshing;
   final VoidCallback? onRefresh;
@@ -20,131 +20,128 @@ class DeviceCapabilitiesTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final selectedDevice = device;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final abis = device.supportedAbis;
+    final cpu =
+        device.cpuDescription ??
+        (abis.isNotEmpty ? abis.join(', ') : device.abi ?? 'Not reported');
+    final totalRam = resources.ramTotalBytes;
+    final freeRam = resources.ramAvailableBytes;
+    final storage = resources.storageTotalBytes;
+    final used = resources.storageUsedBytes;
+    final available = resources.storageAvailableBytes;
+    final wireless = device.transport == 'wifi';
+    final endpoint = device.ip == null
+        ? ''
+        : ' · ${device.ip}${device.port == null ? '' : ':${device.port}'}';
 
-    if (selectedDevice == null) {
-      return _CapabilitiesCard(
-        child: Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Icon(Icons.devices_other_outlined, color: colorScheme.outline),
-            const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                'Select a device to inspect its Android compatibility.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SelectableText(
+                    device.name ?? device.serial,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Container(
+                        width: 9,
+                        height: 9,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF0E9F78),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          wireless ? 'Wi-Fi$endpoint' : 'USB',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
+            if (refreshing)
+              const Padding(
+                padding: EdgeInsets.all(11),
+                child: SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            else
+              IconButton(
+                onPressed: onRefresh,
+                tooltip: 'Refresh device details',
+                icon: const Icon(Icons.refresh_rounded, size: 19),
+              ),
           ],
         ),
-      );
-    }
-
-    final androidVersion = selectedDevice.androidVersion;
-    final apiLevel = selectedDevice.apiLevel;
-    final abis = selectedDevice.supportedAbis;
-    final cpu =
-        selectedDevice.cpuDescription ??
-        (abis.isNotEmpty
-            ? abis.join(', ')
-            : selectedDevice.abi ?? 'Not reported');
-
-    return _CapabilitiesCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.memory_outlined, size: 18, color: colorScheme.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  selectedDevice.name ?? selectedDevice.serial,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-              if (refreshing)
-                const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                )
-              else
-                IconButton(
-                  onPressed: onRefresh,
-                  tooltip: 'Refresh device details',
-                  icon: const Icon(Icons.refresh, size: 18),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _CapabilityRow(
-            icon: Icons.android_outlined,
-            label: 'Android',
-            value: androidVersion ?? 'Not reported',
-          ),
-          const SizedBox(height: 8),
-          _CapabilityRow(
-            icon: Icons.tag_outlined,
-            label: 'API level',
-            value: apiLevel == null ? 'Not reported' : 'API $apiLevel',
-          ),
-          const SizedBox(height: 8),
-          _CapabilityRow(
-            icon: Icons.developer_board_outlined,
-            label: 'CPU',
-            value: cpu,
-          ),
-          if (selectedDevice.cpuDescription != null && abis.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            _CapabilityRow(
-              icon: Icons.memory_outlined,
-              label: 'ABIs',
-              value: abis.join(', '),
-            ),
-          ],
-          const SizedBox(height: 8),
-          _CapabilityRow(
-            icon: Icons.speed_outlined,
-            label: 'Max clock',
-            value: resources.cpuMaxKhz == null
-                ? _missing
-                : '${(resources.cpuMaxKhz! / 1000000).toStringAsFixed(2)} GHz',
-          ),
-          const Divider(height: 20),
-          _CapabilityRow(
-            icon: Icons.memory_outlined,
-            label: 'RAM',
-            value: resources.ramTotalBytes == null
-                ? _missing
-                : '${_bytes(resources.ramTotalBytes!)} total'
-                      '${resources.ramAvailableBytes == null ? '' : '\n${_bytes(resources.ramAvailableBytes!)} available'}',
-          ),
-          const SizedBox(height: 8),
-          Tooltip(
-            message:
-                'App and user-data filesystem (/data), not the total physical flash capacity.',
-            child: _CapabilityRow(
-              icon: Icons.storage_outlined,
-              label: 'Storage\n(/data)',
-              value: resources.storageTotalBytes == null
-                  ? _missing
-                  : '${_bytes(resources.storageTotalBytes!)} total\n'
-                        '${resources.storageUsedBytes == null ? 'Unknown' : _bytes(resources.storageUsedBytes!)} used\n'
-                        '${resources.storageAvailableBytes == null ? 'Unknown' : _bytes(resources.storageAvailableBytes!)} available',
-            ),
-          ),
+        const Divider(height: 26),
+        _Detail(
+          label: 'Android',
+          value: [
+            device.androidVersion ?? 'Not reported',
+            if (device.apiLevel != null) 'API ${device.apiLevel}',
+          ].join(' · '),
+        ),
+        const SizedBox(height: 7),
+        _Detail(label: 'CPU', value: cpu),
+        if (device.cpuDescription != null && abis.isNotEmpty) ...[
+          const SizedBox(height: 7),
+          _Detail(label: 'ABIs', value: abis.join(', ')),
         ],
-      ),
+        const SizedBox(height: 7),
+        _Detail(
+          label: 'Max clock',
+          value: resources.cpuMaxKhz == null
+              ? _missing
+              : '${(resources.cpuMaxKhz! / 1000000).toStringAsFixed(2)} GHz',
+        ),
+        const Divider(height: 26),
+        _Usage(
+          label: 'RAM',
+          summary: totalRam == null ? _missing : '${_bytes(totalRam)} total',
+          detail: freeRam == null ? null : '${_bytes(freeRam)} available',
+          fraction: totalRam == null || totalRam <= 0 || freeRam == null
+              ? null
+              : 1 - freeRam / totalRam,
+          color: const Color(0xFF5866D9),
+        ),
+        const SizedBox(height: 14),
+        Tooltip(
+          message: 'Storage used by apps and user data on /data.',
+          child: _Usage(
+            label: 'Storage',
+            summary: storage == null ? _missing : '${_bytes(storage)} total',
+            detail: storage == null
+                ? null
+                : '${used == null ? 'Unknown' : _bytes(used)} used  ·  '
+                      '${available == null ? 'Unknown' : _bytes(available)} available',
+            fraction: storage == null || storage <= 0 || used == null
+                ? null
+                : used / storage,
+            color: const Color(0xFF0C998D),
+          ),
+        ),
+      ],
     );
   }
 
@@ -158,63 +155,87 @@ class DeviceCapabilitiesTile extends StatelessWidget {
   }
 }
 
-class _CapabilitiesCard extends StatelessWidget {
-  final Widget child;
-
-  const _CapabilitiesCard({required this.child});
+class _Detail extends StatelessWidget {
+  const _Detail({required this.label, required this.value});
+  final String label;
+  final String value;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
-      child: child,
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Flexible(
+          flex: 2,
+          fit: FlexFit.tight,
+          child: Text(
+            label,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontSize: 13,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          flex: 5,
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _CapabilityRow extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-
-  const _CapabilityRow({
-    required this.icon,
+class _Usage extends StatelessWidget {
+  const _Usage({
     required this.label,
-    required this.value,
+    required this.summary,
+    required this.detail,
+    required this.fraction,
+    required this.color,
   });
+
+  final String label;
+  final String summary;
+  final String? detail;
+  final double? fraction;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Icon(icon, size: 16, color: colorScheme.onSurfaceVariant),
-        const SizedBox(width: 8),
-        SizedBox(
-          width: 66,
-          child: Text(
-            label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
+        _Detail(label: label, value: summary),
+        if (fraction != null) ...[
+          const SizedBox(height: 6),
+          LinearProgressIndicator(
+            value: fraction!.clamp(0, 1),
+            semanticsLabel: '$label used',
+            borderRadius: BorderRadius.circular(4),
+            minHeight: 6,
+            color: color,
+            backgroundColor: theme.colorScheme.surfaceContainerHigh,
+          ),
+        ],
+        if (detail != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            detail!,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
-          ),
-        ),
+        ],
       ],
     );
   }

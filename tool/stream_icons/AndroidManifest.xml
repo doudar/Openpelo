@@ -1,0 +1,36 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.doudar.openpelo.streams" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="16" android:targetSdkVersion="36" />
+    <queries>
+        <package android:name="com.limelight" />
+    </queries>
+    <application android:label="OpenPelo Streams" android:allowBackup="false"
+        android:theme="@android:style/Theme.NoDisplay">
+        <!-- Only the ADB shell or another privileged sender can configure the icons. -->
+        <receiver android:name=".Configure" android:exported="true"
+            android:permission="android.permission.DUMP" />
+        <activity android:name=".Stream" android:exported="false" android:noHistory="true"
+            android:excludeFromRecents="true" />
+        <activity-alias android:name=".ROUVY" android:label="ROUVY" android:icon="@drawable/rouvy"
+            android:enabled="false" android:exported="true" android:targetActivity=".Stream">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Zwift" android:label="Zwift" android:icon="@drawable/zwift"
+            android:enabled="false" android:exported="true" android:targetActivity=".Stream">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".MyWhoosh" android:label="MyWhoosh" android:icon="@drawable/mywhoosh"
+            android:enabled="false" android:exported="true" android:targetActivity=".Stream">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

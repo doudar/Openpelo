@@ -23,6 +23,8 @@ import '../services/catalog_app_names.dart';
 import '../services/apk_probe_transport.dart';
 import '../services/app_categories.dart' as categories;
 import '../services/scrcpy_service.dart';
+import '../services/moonlight_shortcuts.dart';
+import '../services/sunshine_install.dart';
 import '../services/device_file_parser.dart';
 import '../services/desktop_update.dart';
 import '../services/download_progress.dart';
@@ -2065,6 +2067,231 @@ class AppProvider with ChangeNotifier {
     return installedCount;
   }
 
+  bool _isCurrentStreamTarget(DeviceModel target) =>
+      !_disposed &&
+      !usingLocalDevice &&
+      target == selectedDevice &&
+      target.transport != 'local';
+
+  void _checkStreamTarget(DeviceModel target) {
+    if (!_isCurrentStreamTarget(target)) {
+      throw StateError('Reconnect and select the same Peloton to continue.');
+    }
+  }
+
+  Future<Set<String>> installedStreamIcons(DeviceModel target) async {
+    if (!_isCurrentStreamTarget(target) || target.status != 'device') {
+      return const {};
+    }
+    final games = await MoonlightShortcuts.readLauncherGames(
+      _adbService,
+      target.serial,
+    );
+    return _isCurrentStreamTarget(target) ? games : const {};
+  }
+
+  Future<SavedStreams?> savedStreams(
+    DeviceModel target,
+    Map<String, String> commands,
+  ) async {
+    if (isBusy ||
+        usingLocalDevice ||
+        target != selectedDevice ||
+        target.transport == 'local') {
+      return null;
+    }
+    final saved = await SavedStreams.find(
+      commands,
+      (uuid) => streamShortcuts(target, uuid),
+    );
+    if (_disposed || usingLocalDevice || target != selectedDevice) return null;
+    return saved;
+  }
+
+  Future<MoonlightShortcuts> streamShortcuts(DeviceModel target, String uuid) {
+    _checkStreamTarget(target);
+    return MoonlightShortcuts.read(_adbService, target.serial, uuid);
+  }
+
+  /// Ensures Moonlight is installed. A false return means it must be opened
+  /// by hand because Android rejected the launcher command.
+  Future<bool> prepareMoonlight(DeviceModel target) async {
+    _checkStreamTarget(target);
+    if (isBusy) throw StateError('Wait for the current device operation.');
+    _setBusy(true);
+    try {
+      const package = 'com.limelight';
+      final apps = await _adbService.catalogInstalledApps(target.serial);
+      _checkStreamTarget(target);
+      final installed = apps.where((a) => a.packageName == package).firstOrNull;
+      // Both 12.1 (314) and 12.2 accept the UUID and numeric app ID.
+      // Keep existing pairing data, including on an unrecognized build.
+      if (installed == null || (installed.versionCode ?? 314) < 314) {
+        final app = availableApps.values
+            .where(
+              (a) =>
+                  a.androidPackage == package &&
+                  a.recommendationId == 'moonlight',
+            )
+            .firstOrNull;
+        if (app == null) {
+          throw StateError(
+            isCheckingCatalog
+                ? 'Checking the app catalog. Try again when it finishes.'
+                : 'No verified Moonlight download for this tablet. Refresh the catalog and check compatibility.',
+          );
+        }
+        if (await _installCatalogApps(target, [app], (_) async => false) != 1) {
+          throw StateError(
+            'Could not install Moonlight. Check ADB activity for details.',
+          );
+        }
+        if (catalogDevice == target) await refreshInstalledApps();
+      }
+      _checkStreamTarget(target);
+      return await _adbService.launchPackage(target.serial, package);
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<void> installStreamIcons(
+    DeviceModel target,
+    String uuid,
+    Map<String, int> games,
+  ) async {
+    _checkStreamTarget(target);
+    if (isBusy) throw StateError('Wait for the current device operation.');
+    if (!RegExp(
+          r'^[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$',
+        ).hasMatch(uuid) ||
+        games.isEmpty ||
+        games.entries.any(
+          (e) =>
+              !SunshineInstall.games.contains(e.key) ||
+              e.value < 1 ||
+              e.value > 0x7fffffff,
+        )) {
+      throw const FormatException('Invalid computer or stream ID.');
+    }
+    const package = MoonlightShortcuts.package;
+    // Only allow fixed game names, a validated UUID and positive integers in
+    // the shell command. No paths, Web UI credentials or PINs go to Android.
+    final command = [
+      '-s',
+      target.serial,
+      'shell',
+      'am',
+      'broadcast',
+      '--include-stopped-packages',
+      '--user',
+      '0',
+      '-n',
+      '$package/.Configure',
+      '--es',
+      'UUID',
+      uuid,
+      for (final e in games.entries) ...['--ei', e.key, e.value.toString()],
+    ];
+    _setBusy(true);
+    try {
+      if (!await MoonlightShortcuts.hasCurrentHelper(
+        _adbService,
+        target.serial,
+      )) {
+        _checkStreamTarget(target);
+        await _installStreamHelper(target);
+      }
+      // Enabled aliases do not reveal their previous host. Rebinding the fixed
+      // components also repairs stale links without creating duplicate icons.
+      _checkStreamTarget(target);
+      final reply = await _adbService.runAdbCommand(
+        command,
+        timeout: const Duration(seconds: 15),
+        logOutput: false,
+      );
+      if (!reply.stdout.toString().contains('OPENPELO_CONFIGURED')) {
+        throw StateError(
+          'The tablet did not confirm the stream icons. Try again.',
+        );
+      }
+      _onLog(
+        'Configured Moonlight icons for ${games.keys.join(', ')}.',
+        'info',
+      );
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  /// All selected games already have Moonlight pins. Clearing app data alone
+  /// leaves Android's enabled launcher aliases behind, so remove only our
+  /// verified icon helper for the same user that owns those aliases.
+  Future<void> removeStreamIcons(DeviceModel target) async {
+    _checkStreamTarget(target);
+    if (isBusy) throw StateError('Wait for the current device operation.');
+    _setBusy(true);
+    try {
+      if (!await MoonlightShortcuts.hasCurrentHelper(
+        _adbService,
+        target.serial,
+      )) {
+        throw StateError(
+          'Could not verify OpenPelo Streams. Remove its icons manually on the tablet.',
+        );
+      }
+      _checkStreamTarget(target);
+      final result = await _adbService.uninstallPackageUser0(
+        target.serial,
+        MoonlightShortcuts.package,
+      );
+      if (result.trim() != 'Success') {
+        throw StateError('Could not remove the old stream icons. Try again.');
+      }
+      _onLog('Removed the OpenPelo Streams app drawer icons.', 'info');
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<void> _installStreamHelper(DeviceModel target) async {
+    final temp = await _localPackages.stagingDirectory();
+    try {
+      final data = await rootBundle.load('assets/stream-icons.apk');
+      final bytes = Uint8List.sublistView(data);
+      if (sha256.convert(bytes).toString() != MoonlightShortcuts.helperSha256) {
+        throw StateError(
+          'OpenPelo Streams failed verification. Reinstall OpenPelo on this computer.',
+        );
+      }
+      final file = await File(
+        p.join(temp.path, 'stream-icons.apk'),
+      ).writeAsBytes(bytes);
+      if (await _checkApkForDevice(
+            [file],
+            target,
+            expectedPackage: MoonlightShortcuts.package,
+          ) ==
+          null) {
+        throw StateError('Cannot verify OpenPelo Streams for this tablet.');
+      }
+      _checkStreamTarget(target);
+      final result = await _adbService.installApk(target.serial, file.path);
+      if (result.contains('INSTALL_FAILED_UPDATE_INCOMPATIBLE')) {
+        throw StateError(
+          'OpenPelo Streams has a different signature. Remove only OpenPelo Streams from the tablet, then try again.',
+        );
+      }
+      if (result != 'Success') {
+        throw StateError(
+          'Could not install OpenPelo Streams. Check ADB activity for details.',
+        );
+      }
+    } finally {
+      await temp.delete(recursive: true);
+    }
+  }
+
   Future<bool> installLocalApk(
     Future<bool> Function(String appName) onConfirmReinstall,
   ) async {
@@ -3281,15 +3508,23 @@ class AppProvider with ChangeNotifier {
   }
 
   /// Reveals [path] in the host file browser, defaulting to the save location.
-  void openSaveLocation({String? path}) {
+  Future<void> openSaveLocation({String? path}) async {
     final target = path ?? _saveLocation;
     if (target == null || target.isEmpty) return;
+    if (!Platform.isWindows && !Platform.isMacOS && !Platform.isLinux) {
+      _onLog('Opening a save folder requires desktop OpenPelo.', 'error');
+      return;
+    }
     final opener = Platform.isWindows
         ? 'explorer'
         : Platform.isMacOS
         ? 'open'
         : 'xdg-open';
-    Process.run(opener, [target]);
+    try {
+      await Process.run(opener, [target]);
+    } on ProcessException catch (error) {
+      _onLog('Could not open the save folder: $error', 'error');
+    }
   }
 
   @override

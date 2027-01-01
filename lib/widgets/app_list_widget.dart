@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/app_model.dart';
 import '../providers/app_provider.dart';
-import '../theme/app_theme.dart';
 
 class AppListWidget extends StatefulWidget {
   final Future<bool> Function(String) onConfirmReinstall;
@@ -26,27 +25,46 @@ class _AppListWidgetState extends State<AppListWidget> {
     T value,
     Map<T, String> items,
     ValueChanged<T> onChanged,
-  ) => DropdownButtonFormField<T>(
-    key: ValueKey(value),
-    initialValue: value,
-    isExpanded: true,
-    decoration: InputDecoration(
-      labelText: label,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-    ),
-    items: [
-      for (final item in items.entries)
-        DropdownMenuItem(
-          value: item.key,
-          child: Text(item.value, overflow: TextOverflow.ellipsis),
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final shape = UnderlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide.none,
+    );
+    return DropdownButtonFormField<T>(
+      key: ValueKey(value),
+      initialValue: value,
+      isExpanded: true,
+      style: theme.textTheme.labelLarge?.copyWith(color: colors.onSurface),
+      icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+      borderRadius: BorderRadius.circular(12),
+      dropdownColor: colors.surfaceContainerLowest,
+      decoration: InputDecoration(
+        labelText: label,
+        isDense: true,
+        filled: true,
+        fillColor: colors.surfaceContainer,
+        enabledBorder: shape,
+        focusedBorder: shape.copyWith(
+          borderSide: BorderSide(color: colors.primary, width: 2),
         ),
-    ],
-    onChanged: (next) {
-      if (next == null) return;
-      onChanged(next);
-      if (_scrollController.hasClients) _scrollController.jumpTo(0);
-    },
-  );
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      ),
+      items: [
+        for (final item in items.entries)
+          DropdownMenuItem(
+            value: item.key,
+            child: Text(item.value, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (next) {
+        if (next == null) return;
+        onChanged(next);
+        if (_scrollController.hasClients) _scrollController.jumpTo(0);
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -112,14 +130,15 @@ class _AppListWidgetState extends State<AppListWidget> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
               child: Wrap(
-                spacing: 12,
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 8,
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   SizedBox(
-                    width: 360,
+                    width: 336,
                     child: Row(
                       children: [
                         Expanded(
@@ -134,7 +153,7 @@ class _AppListWidgetState extends State<AppListWidget> {
                             provider.setAppCategory,
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 8),
                         Expanded(
                           flex: 3,
                           child: _filter(
@@ -179,7 +198,7 @@ class _AppListWidgetState extends State<AppListWidget> {
                 ],
               ),
             ),
-            const Divider(height: 1),
+            Divider(height: 1, color: colorScheme.surfaceContainerHighest),
             Expanded(
               child: apps.isEmpty
                   ? SingleChildScrollView(
@@ -198,19 +217,16 @@ class _AppListWidgetState extends State<AppListWidget> {
                     )
                   : Scrollbar(
                       thumbVisibility: true,
-                      trackVisibility: true,
                       controller: _scrollController,
                       child: ListView.separated(
                         controller: _scrollController,
-                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        padding: EdgeInsets.zero,
                         itemCount: apps.length,
                         separatorBuilder: (context, index) => Divider(
                           height: 1,
                           indent: 16,
                           endIndent: 16,
-                          color: colorScheme.outlineVariant.withValues(
-                            alpha: 0.58,
-                          ),
+                          color: colorScheme.surfaceContainerHighest,
                         ),
                         itemBuilder: (context, index) {
                           final app = apps[index];
@@ -281,9 +297,47 @@ class _CatalogRow extends StatelessWidget {
     return code == null ? null : 'build $code';
   }
 
+  Widget _appIcon(ColorScheme colors) {
+    final icon = switch (app.recommendationId) {
+      'grupetto' => Icons.monitor_heart_outlined,
+      'afferfree' => Icons.sensors_rounded,
+      'moonlight' => Icons.cast_rounded,
+      _ => switch (app.category) {
+        'Fitness' => Icons.directions_bike_rounded,
+        'Launchers' => Icons.grid_view_rounded,
+        'Media & streaming' => Icons.play_circle_outline_rounded,
+        'App stores' => Icons.storefront_outlined,
+        'Files' => Icons.folder_outlined,
+        'Browsers' => Icons.language_rounded,
+        'Accessibility' => Icons.accessibility_new_rounded,
+        _ => Icons.apps_rounded,
+      },
+    };
+    final fitness = app.category == 'Fitness';
+    return Tooltip(
+      message: app.category,
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: fitness
+              ? colors.primary.withValues(alpha: 0.08)
+              : colors.surfaceContainer,
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Icon(
+          icon,
+          size: 20,
+          color: fitness ? colors.primary : colors.secondary,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final metadata = app.metadata;
     final installed = provider.installedAppFor(app);
     final action = app.installAction(installed);
@@ -320,28 +374,43 @@ class _CatalogRow extends StatelessWidget {
         if (provider.canUninstallCatalogApp(app))
           ElevatedButton(
             onPressed: canQueue ? () => _uninstall(context) : null,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: colors.onSurfaceVariant,
+              disabledBackgroundColor: Colors.transparent,
+              overlayColor: colors.error,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
             child: const Text('Uninstall'),
           ),
         if (action == CatalogInstallAction.update)
           ElevatedButton(
             onPressed: install,
-            style: ElevatedButton.styleFrom(
-              minimumSize: const Size(92, 40),
-              backgroundColor: AppColors.success,
-            ),
+            style: ElevatedButton.styleFrom(minimumSize: const Size(96, 42)),
             child: buttonText,
           )
         else
           OutlinedButton(
             onPressed: install,
-            style: OutlinedButton.styleFrom(minimumSize: const Size(92, 40)),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(96, 42),
+              backgroundColor: installed == null
+                  ? colors.primary.withValues(alpha: 0.08)
+                  : colors.surfaceContainer,
+              foregroundColor: installed == null
+                  ? colors.primary
+                  : colors.secondary,
+              side: BorderSide.none,
+            ),
             child: buttonText,
           ),
       ],
     );
     final detailStyle = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-      height: 1.25,
+      color: colors.onSurfaceVariant,
+      height: 1.35,
+      letterSpacing: 0.1,
     );
     final showBuilds =
         current == available &&
@@ -357,26 +426,27 @@ class _CatalogRow extends StatelessWidget {
         'Available $available${showBuilds ? ' (${metadata?.versionCode})' : ''}',
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 9, 16, 9),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
           final width = constraints.maxWidth / scale;
           final compact = width < 560;
           final separateVersions = width >= 900;
-          final details = Column(
+          final description = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 app.name,
                 style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               if (app.description.isNotEmpty)
                 Text(app.description, style: detailStyle),
+              const SizedBox(height: 3),
               Wrap(
-                spacing: 14,
+                spacing: 12,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (metadata != null)
@@ -387,12 +457,24 @@ class _CatalogRow extends StatelessWidget {
                   if (!separateVersions && versions.isNotEmpty)
                     Text(
                       versions.join(' · '),
-                      style: theme.textTheme.labelMedium,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colors.secondary,
+                      ),
                     ),
                 ],
               ),
             ],
           );
+          final details = width < 360
+              ? description
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _appIcon(colors),
+                    const SizedBox(width: 12),
+                    Expanded(child: description),
+                  ],
+                );
           if (compact) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
