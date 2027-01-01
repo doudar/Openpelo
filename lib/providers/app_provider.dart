@@ -22,6 +22,7 @@ import '../services/catalog_service.dart';
 import '../services/apk_probe_transport.dart';
 import '../services/app_categories.dart' as categories;
 import '../services/scrcpy_service.dart';
+import '../services/sunshine_install.dart';
 import '../services/device_file_parser.dart';
 import '../services/desktop_update.dart';
 import '../services/download_progress.dart';
@@ -1564,6 +1565,154 @@ class AppProvider with ChangeNotifier {
       _logInstallFailure(e);
     }
     return installedCount;
+  }
+
+  void _checkStreamTarget(DeviceModel target) {
+    if (_disposed ||
+        usingLocalDevice ||
+        target != selectedDevice ||
+        target.transport == 'local') {
+      throw StateError('Reconnect and select the same Peloton to continue.');
+    }
+  }
+
+  /// Ensures Moonlight is installed. A false return means it must be opened
+  /// by hand because Android rejected the launcher command.
+  Future<bool> prepareMoonlight(DeviceModel target) async {
+    _checkStreamTarget(target);
+    if (isBusy) throw StateError('Wait for the current device operation.');
+    _setBusy(true);
+    try {
+      const package = 'com.limelight';
+      final apps = await _adbService.catalogInstalledApps(target.serial);
+      _checkStreamTarget(target);
+      final installed = apps.where((a) => a.packageName == package).firstOrNull;
+      // Both 12.1 (314) and 12.2 accept the UUID and numeric app ID.
+      // Keep existing pairing data, including on an unrecognized build.
+      if (installed == null || (installed.versionCode ?? 314) < 314) {
+        final app = availableApps.values
+            .where(
+              (a) =>
+                  a.androidPackage == package &&
+                  a.recommendationId == 'moonlight',
+            )
+            .firstOrNull;
+        if (app == null) {
+          throw StateError(
+            isCheckingCatalog
+                ? 'Checking the app catalog. Try again when it finishes.'
+                : 'No verified Moonlight download for this tablet. Refresh the catalog and check compatibility.',
+          );
+        }
+        if (await _installCatalogApps(target, [app], (_) async => false) != 1) {
+          throw StateError(
+            'Could not install Moonlight. Check ADB activity for details.',
+          );
+        }
+        if (catalogDevice == target) await refreshInstalledApps();
+      }
+      _checkStreamTarget(target);
+      return await _adbService.launchPackage(target.serial, package);
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<void> installStreamIcons(
+    DeviceModel target,
+    String uuid,
+    Map<String, int> games,
+  ) async {
+    _checkStreamTarget(target);
+    if (isBusy) throw StateError('Wait for the current device operation.');
+    if (!RegExp(
+          r'^[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$',
+        ).hasMatch(uuid) ||
+        games.isEmpty ||
+        games.entries.any(
+          (e) =>
+              !SunshineInstall.games.contains(e.key) ||
+              e.value < 1 ||
+              e.value > 0x7fffffff,
+        )) {
+      throw const FormatException('Invalid computer or stream ID.');
+    }
+    const package = 'com.doudar.openpelo.streams';
+    const streamIconsSha256 =
+        '323d7e21db67c4f27cbb33e7b4d1ca7e9d2702852bc2f08c1d198b490a6db23a';
+    // Only allow fixed game names, a validated UUID and positive integers in
+    // the shell command. No paths, Web UI credentials or PINs go to Android.
+    final command = [
+      '-s',
+      target.serial,
+      'shell',
+      'am',
+      'broadcast',
+      '--include-stopped-packages',
+      '--user',
+      '0',
+      '-n',
+      '$package/.Configure',
+      '--es',
+      'UUID',
+      uuid,
+      for (final e in games.entries) ...['--ei', e.key, e.value.toString()],
+    ];
+    _setBusy(true);
+    try {
+      final temp = await _localPackages.stagingDirectory();
+      try {
+        final data = await rootBundle.load('assets/stream-icons.apk');
+        final bytes = Uint8List.sublistView(data);
+        if (sha256.convert(bytes).toString() != streamIconsSha256) {
+          throw StateError(
+            'OpenPelo Streams failed verification. Reinstall OpenPelo on this computer.',
+          );
+        }
+        final file = await File(
+          p.join(temp.path, 'stream-icons.apk'),
+        ).writeAsBytes(bytes);
+        if (await _checkApkForDevice(
+              [file],
+              target,
+              expectedPackage: package,
+            ) ==
+            null) {
+          throw StateError('Cannot verify OpenPelo Streams for this tablet.');
+        }
+        _checkStreamTarget(target);
+        final result = await _adbService.installApk(target.serial, file.path);
+        if (result.contains('INSTALL_FAILED_UPDATE_INCOMPATIBLE')) {
+          throw StateError(
+            'OpenPelo Streams has a different signature. Remove only OpenPelo Streams from the tablet, then try again.',
+          );
+        }
+        if (result != 'Success') {
+          throw StateError(
+            'Could not install OpenPelo Streams. Check ADB activity for details.',
+          );
+        }
+        _checkStreamTarget(target);
+        final reply = await _adbService.runAdbCommand(
+          command,
+          timeout: const Duration(seconds: 15),
+          logOutput: false,
+        );
+        if (!reply.stdout.toString().contains('OPENPELO_CONFIGURED')) {
+          throw StateError(
+            'The tablet did not confirm the stream icons. Try again.',
+          );
+        }
+        _onLog(
+          'Configured Moonlight icons for ${games.keys.join(', ')}.',
+          'info',
+        );
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    } finally {
+      _setBusy(false);
+    }
   }
 
   Future<bool> installLocalApk(

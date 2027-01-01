@@ -18,7 +18,10 @@ import 'draggable_dialog.dart';
 import 'screenshot_mirror_dialog.dart';
 
 class ScreenMirrorDialog extends StatefulWidget {
-  const ScreenMirrorDialog({super.key});
+  const ScreenMirrorDialog({super.key, this.footer});
+
+  /// Local controls outside the area that forwards keyboard input to Android.
+  final Widget? footer;
 
   @override
   State<ScreenMirrorDialog> createState() => _ScreenMirrorDialogState();
@@ -315,6 +318,7 @@ class _ScreenMirrorDialogState extends State<ScreenMirrorDialog>
       return ScreenshotMirrorDialog(
         reason: _fallbackReason,
         onTryStreaming: _desktop && !_closing && !_starting ? _start : null,
+        footer: widget.footer,
       );
     }
     final stream = _stream;
@@ -329,6 +333,7 @@ class _ScreenMirrorDialogState extends State<ScreenMirrorDialog>
       child: DraggableDialog(
         width: _expanded ? double.infinity : 1100,
         height: _expanded ? double.infinity : 760,
+        footer: widget.footer,
         title: const Text(
           'Remote screen',
           style: TextStyle(fontWeight: FontWeight.w600),

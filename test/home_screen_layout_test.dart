@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/screens/home_screen.dart';
 import 'package:openpelo/services/desktop_update.dart';
+import 'package:openpelo/services/sunshine_install.dart';
 import 'package:openpelo/services/usb_diagnostics.dart';
 import 'package:openpelo/theme/app_theme.dart';
 import 'package:openpelo/widgets/log_panel.dart';
@@ -50,6 +53,50 @@ class _UsbHelpProvider extends AppProvider {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final width in [390.0, 1100.0]) {
+    testWidgets('game setup is available without a tablet at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final app = AppProvider();
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: app,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: HomeScreen(
+              streamInstaller: SunshineInstall(
+                operatingSystem: 'windows',
+                environment: const {'ProgramFiles': r'C:\Program Files'},
+                exists: (path) async => path.endsWith('ZwiftLauncher.exe'),
+                run: (_, _) async => ProcessResult(1, 0, '', ''),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final action = find.text('Set up Game Streams');
+      expect(find.image(const AssetImage('images/Icon.png')), findsOneWidget);
+      expect(action.hitTestable(), findsOneWidget);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.text('Choose your cycling apps'), findsOneWidget);
+      expect(find.text('Sunshine'), findsOneWidget);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Set up Sunshine'), findsOneWidget);
+      expect(find.text('Install with WinGet'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(action.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
   testWidgets('MCP settings explain local access and default to read only', (
     tester,
   ) async {
@@ -268,6 +315,7 @@ void main() {
       expect(find.textContaining('4.0 GiB total'), findsWidgets);
       expect(find.textContaining('16.0 GiB available'), findsOneWidget);
       expect(find.text('Remote Control'), findsOneWidget);
+      expect(find.text('Set up Game Streams').hitTestable(), findsOneWidget);
       expect(find.textContaining('Install selected'), findsNothing);
       expect(find.text('Install local APK'), findsOneWidget);
       if (size.width >= 900 && textScale == 1) {

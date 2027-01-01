@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
+import '../services/sunshine_install.dart';
 import '../widgets/log_panel.dart';
 import '../widgets/mcp_server_dialog.dart';
 import '../widgets/app_list_widget.dart';
@@ -13,25 +14,49 @@ import '../widgets/usb_help_dialog.dart';
 import '../widgets/installed_app_manager_dialog.dart';
 import '../widgets/peloton_restore_dialog.dart';
 import '../widgets/peloton_uninstaller_dialog.dart';
-import '../widgets/recessed_pane.dart';
 import '../widgets/screen_mirror_dialog.dart';
 import '../widgets/device_capabilities_tile.dart';
 import '../widgets/coffee_link.dart';
+import '../widgets/cycling_streams_dialog.dart';
 import '../theme/app_theme.dart';
 import 'wireless_connect_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.streamInstaller});
+
+  final SunshineInstall? streamInstaller;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  static final _desktop = !Platform.isAndroid && !Platform.isIOS;
+
+  void _showGameStreams() {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => CyclingStreamsDialog(installer: widget.streamInstaller),
+    );
+  }
+
+  Widget _streamButton() => FilledButton.icon(
+    onPressed: _showGameStreams,
+    icon: const Icon(Icons.cast_rounded, size: 19),
+    label: const Text('Set up Game Streams'),
+    style: FilledButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      textStyle: Theme.of(
+        context,
+      ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+    ),
+  );
+
   @override
   void initState() {
     super.initState();
-    if (!Platform.isAndroid && !Platform.isIOS) {
+    if (_desktop) {
       unawaited(restoreMcpServer(context, context.read<AppProvider>()));
     }
   }
@@ -40,29 +65,45 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final provider = Provider.of<AppProvider>(context);
     final colorScheme = Theme.of(context).colorScheme;
-    final statusIsError = provider.statusMessage.contains('❌');
-    final statusText = provider.statusMessage
-        .replaceFirst('✅ ', '')
-        .replaceFirst('❌ ', '');
+    final width = MediaQuery.sizeOf(context).width;
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final compact = width < 600;
+    final toolbarStreams = _desktop && width >= 770 * textScale.clamp(1, 1.6);
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            Expanded(
-              child: const Text('OpenPelo', overflow: TextOverflow.ellipsis),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              'v${provider.currentAppVersion ?? '…'}',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onPrimary.withValues(alpha: 0.86),
+        toolbarHeight: compact ? 56 : 68,
+        titleSpacing: compact ? 12 : 22,
+        title: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              Image.asset(
+                'images/Icon.png',
+                height: compact ? 30 : 36,
+                width: compact ? 30 : 36,
+                fit: BoxFit.contain,
+                excludeFromSemantics: true,
               ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              const Flexible(
+                child: Text('OpenPelo', overflow: TextOverflow.ellipsis),
+              ),
+              if (!compact &&
+                  constraints.maxWidth >= 250 * textScale &&
+                  provider.currentAppVersion != null) ...[
+                const SizedBox(width: 10),
+                Text(
+                  'v${provider.currentAppVersion}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
         actions: [
-          if (!Platform.isAndroid && !Platform.isIOS)
+          if (_desktop)
             ListenableBuilder(
               listenable: provider.mcp,
               builder: (context, _) =>
@@ -83,14 +124,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   : const SizedBox.shrink(),
             ),
           const CoffeeLink(),
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded, size: 21),
+            onPressed: provider.isBusy ? null : () => provider.refresh(),
+            tooltip: provider.usingLocalDevice
+                ? 'Refresh catalog'
+                : 'Refresh Devices',
+          ),
+          if (!compact)
+            const VerticalDivider(width: 24, indent: 23, endIndent: 23),
           PopupMenuButton<String>(
             tooltip: 'Open tools menu',
+            position: PopupMenuPosition.under,
             onSelected: (value) async {
               if (value == 'device_report') {
                 final device = provider.selectedDevice;
                 if (device != null) showDeviceReport(context, provider, device);
               } else if (value == 'mcp') {
                 showMcpSettings(context, provider);
+              } else if (value == 'cycling_streams') {
+                _showGameStreams();
               } else if (value == 'uninstall') {
                 if (provider.selectedDevice == null) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -188,8 +241,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   enabled: provider.selectedDevice != null && !provider.isBusy,
                   child: const Text('Device report'),
                 ),
-                if (!Platform.isAndroid && !Platform.isIOS)
+                if (_desktop)
                   const PopupMenuItem(value: 'mcp', child: Text('MCP server')),
+                if (_desktop)
+                  const PopupMenuItem(
+                    value: 'cycling_streams',
+                    child: Text('Cycling streams'),
+                  ),
                 const PopupMenuItem(
                   value: 'installed_apps',
                   child: Text('Installed App Manager'),
@@ -234,49 +292,34 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: const Text('Check For Updates'),
               ),
             ],
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: colorScheme.onPrimary.withValues(alpha: 0.14),
-                border: Border.all(
-                  color: colorScheme.onPrimary.withValues(alpha: 0.36),
-                ),
-                borderRadius: BorderRadius.circular(8.0),
-              ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.build, size: 18, color: colorScheme.onPrimary),
-                  const SizedBox(width: 6),
-                  Text(
-                    "Tools",
-                    style: TextStyle(
-                      color: colorScheme.onPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                  const Icon(Icons.tune_rounded, size: 20),
+                  if (!compact) ...[
+                    const SizedBox(width: 7),
+                    Text(
+                      'Tools',
+                      style: Theme.of(context).textTheme.titleSmall,
                     ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(Icons.arrow_drop_down, color: colorScheme.onPrimary),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.expand_more_rounded, size: 18),
+                  ],
                 ],
               ),
             ),
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: provider.isBusy ? null : () => provider.refresh(),
-            tooltip: provider.usingLocalDevice
-                ? 'Refresh catalog'
-                : 'Refresh Devices',
-          ),
+          if (toolbarStreams) ...[const SizedBox(width: 12), _streamButton()],
+          SizedBox(width: compact ? 8 : 20),
         ],
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isDesktop = constraints.maxWidth >= 900;
           final content = Padding(
-            padding: EdgeInsets.all(isDesktop ? 16 : 12),
+            padding: EdgeInsets.all(isDesktop ? 20 : 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -287,33 +330,23 @@ class _HomeScreenState extends State<HomeScreen> {
                     provider.updateCheckError != null ||
                     provider.isCheckingForUpdate)
                   const SizedBox(height: 10),
-                _StatusBanner(
-                  message: statusText,
-                  isError: statusIsError,
-                  isConnected: provider.selectedDevice != null,
-                  onUsbHelp: Platform.isAndroid || Platform.isIOS
-                      ? null
-                      : () => showDialog<void>(
-                          context: context,
-                          builder: (_) => UsbHelpDialog(
-                            inspect: provider.inspectUsbConnection,
-                          ),
-                        ),
-                ),
-                const SizedBox(height: 12),
+                if (_desktop && !toolbarStreams) ...[
+                  _streamButton(),
+                  const SizedBox(height: 12),
+                ],
                 if (isDesktop)
                   Expanded(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         SizedBox(
-                          width: 310,
+                          width: 320,
                           child: SingleChildScrollView(
                             primary: false,
                             child: _DeviceRail(provider: provider),
                           ),
                         ),
-                        const SizedBox(width: 16),
+                        const SizedBox(width: 18),
                         Expanded(
                           child: _CatalogAndLog(
                             provider: provider,
@@ -433,10 +466,10 @@ class _DeviceRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final hasDevice = provider.selectedDevice != null;
-    final canUseDevice = hasDevice && !provider.isBusy;
-
+    final device = provider.selectedDevice;
+    final colors = Theme.of(context).colorScheme;
+    final hasError = provider.statusMessage.contains('❌');
+    final message = provider.statusMessage.replaceFirst('❌ ', '');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -462,173 +495,275 @@ class _DeviceRail extends StatelessWidget {
             ),
           )
         else ...[
-          const _SectionHeader(
-            icon: Icons.devices_outlined,
-            label: 'Connected device',
-          ),
-          const SizedBox(height: 6),
-          if (provider.devices.isNotEmpty)
-            DropdownButtonFormField<String>(
-              key: ValueKey(provider.selectedDevice?.serial),
-              initialValue: provider.selectedDevice?.serial,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Target device',
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-              ),
-              items: provider.devices
-                  .map(
-                    (device) => DropdownMenuItem(
-                      value: device.serial,
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _SectionHeader(
+                          icon: Icons.devices_rounded,
+                          label: device == null
+                              ? 'Connect a device'
+                              : 'Connected device',
+                        ),
+                      ),
+                      if (!Platform.isAndroid && !Platform.isIOS)
+                        TextButton(
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => UsbHelpDialog(
+                              inspect: provider.inspectUsbConnection,
+                            ),
+                          ),
+                          child: const Text('USB Help'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (hasError || device == null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
                       child: Text(
-                        device.displayName,
-                        overflow: TextOverflow.ellipsis,
+                        provider.devices.isEmpty && !hasError
+                            ? 'Connect your tablet using a USB data cable or Wi-Fi. Enable USB debugging on the tablet first.'
+                            : message,
+                        style: TextStyle(
+                          color: hasError && device != null
+                              ? colors.error
+                              : colors.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                  )
-                  .toList(),
-              onChanged: provider.isBusy
-                  ? null
-                  : (serial) {
-                      if (serial == null) return;
-                      provider.selectDevice(
-                        provider.devices.firstWhere(
-                          (device) => device.serial == serial,
+                  if (provider.devices.length > 1 ||
+                      (device == null && provider.devices.isNotEmpty))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey(device?.serial),
+                        initialValue: device?.serial,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Target device',
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                         ),
-                      );
-                    },
-            )
-          else
-            Text(
-              'No ADB devices detected.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
+                        items: [
+                          for (final target in provider.devices)
+                            DropdownMenuItem(
+                              value: target.serial,
+                              child: Tooltip(
+                                message: target.displayName,
+                                child: Text(
+                                  target.displayName,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                        ],
+                        onChanged: provider.isBusy
+                            ? null
+                            : (serial) {
+                                if (serial == null) return;
+                                provider.selectDevice(
+                                  provider.devices.firstWhere(
+                                    (d) => d.serial == serial,
+                                  ),
+                                );
+                              },
+                      ),
+                    ),
+                  if (device != null) ...[
+                    DeviceCapabilitiesTile(
+                      device: device,
+                      resources: provider.selectedDeviceResources,
+                      refreshing: provider.isRefreshingDeviceResources,
+                      onRefresh:
+                          provider.isBusy ||
+                              provider.isRefreshingDeviceResources
+                          ? null
+                          : () => provider.refreshDeviceResources(force: true),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  _ConnectionActions(provider: provider),
+                ],
               ),
             ),
-          const SizedBox(height: 8),
-          DeviceCapabilitiesTile(
-            device: provider.selectedDevice,
-            resources: provider.selectedDeviceResources,
-            refreshing: provider.isRefreshingDeviceResources,
-            onRefresh: provider.isBusy || provider.isRefreshingDeviceResources
-                ? null
-                : () => provider.refreshDeviceResources(force: true),
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final steps = await provider.loadGuide(
-                    'usb_debug_steps.json',
-                  );
-                  if (!context.mounted) return;
-                  showDialog(
-                    context: context,
-                    builder: (_) => GuideDialog(
-                      title: 'Developer Mode Guide',
-                      steps: steps,
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.help_outline, size: 18),
-                label: const Text('Setup guide'),
-              ),
-              if (Platform.isAndroid)
-                OutlinedButton.icon(
-                  onPressed: provider.isBusy ? null : provider.connectUsb,
-                  icon: const Icon(Icons.usb, size: 18),
-                  label: const Text('Connect USB'),
-                ),
-              Tooltip(
-                message: 'Connect a device over Wi-Fi',
-                child: OutlinedButton.icon(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const WirelessConnectScreen(),
-                    ),
-                  ),
-                  icon: const Icon(Icons.wifi_outlined, size: 18),
-                  label: const Text('New Wi-Fi'),
-                ),
-              ),
-            ],
-          ),
-          const Divider(height: 28),
-          const _SectionHeader(icon: Icons.perm_media_outlined, label: 'Media'),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: Tooltip(
-                  message: provider.saveLocation,
-                  child: Text(
-                    provider.saveLocation,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.folder_outlined),
-                onPressed: provider.openSaveLocation,
-                tooltip: 'Open save folder',
-              ),
-              IconButton(
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: provider.chooseSaveLocation,
-                tooltip: 'Change save folder',
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: canUseDevice ? provider.takeScreenshot : null,
-                icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                label: const Text('Screenshot'),
-              ),
-              OutlinedButton.icon(
-                onPressed: canUseDevice
-                    ? () => showDialog(
-                        context: context,
-                        builder: (_) => const ScreenMirrorDialog(),
-                      )
-                    : null,
-                icon: const Icon(Icons.desktop_windows_outlined, size: 18),
-                label: const Text('Remote Control'),
-              ),
-              OutlinedButton.icon(
-                onPressed: canUseDevice ? provider.toggleRecording : null,
-                icon: Icon(
-                  provider.isRecording ? Icons.stop : Icons.videocam_outlined,
-                  size: 18,
-                ),
-                label: Text(provider.isRecording ? 'Stop' : 'Record'),
-                style: provider.isRecording
-                    ? OutlinedButton.styleFrom(
-                        backgroundColor: colorScheme.errorContainer,
-                        foregroundColor: colorScheme.onErrorContainer,
-                      )
-                    : null,
-              ),
-            ],
-          ),
+          const SizedBox(height: 16),
+          _MediaPanel(provider: provider),
         ],
       ],
     );
   }
+}
+
+class _ConnectionActions extends StatelessWidget {
+  const _ConnectionActions({required this.provider});
+  final AppProvider provider;
+
+  @override
+  Widget build(BuildContext context) => _ActionGrid(
+    children: [
+      OutlinedButton.icon(
+        onPressed: () async {
+          final steps = await provider.loadGuide('usb_debug_steps.json');
+          if (!context.mounted) return;
+          showDialog(
+            context: context,
+            builder: (_) =>
+                GuideDialog(title: 'Developer Mode Guide', steps: steps),
+          );
+        },
+        icon: const Icon(Icons.help_outline_rounded, size: 17),
+        label: const Text('Setup guide'),
+      ),
+      Tooltip(
+        message: 'Connect a device over Wi-Fi',
+        child: OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const WirelessConnectScreen()),
+          ),
+          icon: const Icon(Icons.wifi_rounded, size: 17),
+          label: const Text('New Wi-Fi'),
+        ),
+      ),
+      if (Platform.isAndroid)
+        OutlinedButton.icon(
+          onPressed: provider.isBusy ? null : provider.connectUsb,
+          icon: const Icon(Icons.usb, size: 18),
+          label: const Text('Connect USB'),
+        ),
+    ],
+  );
+}
+
+class _MediaPanel extends StatelessWidget {
+  const _MediaPanel({required this.provider});
+  final AppProvider provider;
+
+  @override
+  Widget build(BuildContext context) {
+    final canUseDevice = provider.selectedDevice != null && !provider.isBusy;
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _SectionHeader(
+              icon: Icons.perm_media_outlined,
+              label: 'Media',
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: canUseDevice
+                  ? () => showDialog(
+                      context: context,
+                      builder: (_) => const ScreenMirrorDialog(),
+                    )
+                  : null,
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.secondaryContainer,
+                foregroundColor: colors.onSecondaryContainer,
+              ),
+              icon: const Icon(Icons.desktop_windows_outlined, size: 18),
+              label: const Text('Remote Control'),
+            ),
+            const SizedBox(height: 6),
+            _ActionGrid(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: canUseDevice ? provider.takeScreenshot : null,
+                  icon: const Icon(Icons.camera_alt_outlined, size: 17),
+                  label: const Text('Screenshot'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: canUseDevice ? provider.toggleRecording : null,
+                  icon: Icon(
+                    provider.isRecording ? Icons.stop : Icons.videocam_outlined,
+                    size: 18,
+                  ),
+                  label: Text(provider.isRecording ? 'Stop' : 'Record'),
+                  style: provider.isRecording
+                      ? OutlinedButton.styleFrom(
+                          backgroundColor: colors.errorContainer,
+                          foregroundColor: colors.onErrorContainer,
+                        )
+                      : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.folder_open_rounded, size: 19),
+                  onPressed: provider.openSaveLocation,
+                  tooltip: 'Open save folder',
+                ),
+                Expanded(
+                  child: Tooltip(
+                    message: provider.saveLocation,
+                    child: Text(
+                      provider.saveLocation,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  onPressed: provider.chooseSaveLocation,
+                  tooltip: 'Change save folder',
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Share the width evenly, stacking controls for larger type and small screens.
+class _ActionGrid extends StatelessWidget {
+  const _ActionGrid({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final twoAcross =
+          constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(260);
+      return Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (final (index, child) in children.indexed)
+            SizedBox(
+              width:
+                  twoAcross && !(index.isEven && index == children.length - 1)
+                  ? (constraints.maxWidth - 8) / 2
+                  : constraints.maxWidth,
+              child: child,
+            ),
+        ],
+      );
+    },
+  );
 }
 
 class _CatalogAndLog extends StatelessWidget {
@@ -644,206 +779,107 @@ class _CatalogAndLog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
     final canInstall = provider.catalogDevice != null && !provider.isBusy;
-    final appList = RecessedPane(
-      child: AppListWidget(
-        onConfirmReinstall: (appName) => _showReinstallDialog(context, appName),
-      ),
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: OutlinedButton.icon(
+            onPressed: canInstall
+                ? () => provider.installLocalApk(
+                    (appName) => _showReinstallDialog(context, appName),
+                  )
+                : null,
+            icon: const Icon(Icons.folder_open_outlined, size: 18),
+            label: const Text('Install local APK'),
+          ),
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          icon: provider.isCheckingCatalog
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.refresh_rounded, size: 21),
+          onPressed: !canInstall || provider.isCheckingCatalog
+              ? null
+              : provider.refreshCatalog,
+          tooltip: 'Refresh compatibility catalog',
+        ),
+      ],
     );
-
     return LayoutBuilder(
       builder: (context, constraints) {
-        // In short windows or with large accessibility text, keep controls
-        // reachable by scrolling instead of shrinking panels to nothing.
-        final minimumHeight =
-            420 * MediaQuery.textScalerOf(context).scale(14) / 14;
-        final fitted = fitHeight && constraints.maxHeight >= minimumHeight;
+        // Keep controls accessible in short windows and at larger text scales.
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final fitted = fitHeight && constraints.maxHeight >= 430 * scale;
+        final stacked = constraints.maxWidth < 540 * scale;
+        const title = _SectionHeader(
+          icon: Icons.apps_rounded,
+          label: 'Compatible applications',
+        );
+        final list = AppListWidget(
+          onConfirmReinstall: (appName) =>
+              _showReinstallDialog(context, appName),
+        );
+        final catalog = Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (stacked) ...[
+                      title,
+                      const SizedBox(height: 8),
+                      actions,
+                    ] else
+                      Row(
+                        children: [
+                          const Expanded(child: title),
+                          actions,
+                        ],
+                      ),
+                    if (provider.catalogStatus != null &&
+                        provider.availableApps.isNotEmpty)
+                      Text(
+                        provider.catalogStatus!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (fitted)
+                Expanded(child: list)
+              else
+                SizedBox(height: listHeight, child: list),
+            ],
+          ),
+        );
         final content = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: _SectionHeader(
-                    icon: Icons.apps_outlined,
-                    label: 'Compatible applications',
-                  ),
-                ),
-                IconButton(
-                  icon: provider.isCheckingCatalog
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh),
-                  onPressed: !canInstall || provider.isCheckingCatalog
-                      ? null
-                      : provider.refreshCatalog,
-                  tooltip: 'Refresh compatibility catalog',
-                ),
-              ],
-            ),
-            if (provider.catalogStatus != null) ...[
-              const SizedBox(height: 2),
-              Text(
-                provider.catalogStatus!,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            const SizedBox(height: 6),
+            if (fitted) Expanded(flex: 7, child: catalog) else catalog,
+            const SizedBox(height: 16),
             if (fitted)
-              Expanded(flex: 3, child: appList)
+              const Expanded(flex: 3, child: LogPanel())
             else
-              SizedBox(height: listHeight, child: appList),
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                onPressed: canInstall
-                    ? () => provider.installLocalApk(
-                        (appName) => _showReinstallDialog(context, appName),
-                      )
-                    : null,
-                icon: const Icon(Icons.folder_open_outlined, size: 18),
-                label: const Text('Install local APK'),
-              ),
-            ),
-            const Divider(height: 28),
-            Row(
-              children: [
-                Expanded(
-                  child: _SectionHeader(
-                    icon: Icons.terminal_outlined,
-                    label: provider.usingLocalDevice
-                        ? 'Installation activity'
-                        : 'ADB activity',
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed:
-                      provider.logs.isEmpty || provider.isExportingAdbActivity
-                      ? null
-                      : () async {
-                          final saved = await provider.exportAdbActivity();
-                          if (!context.mounted || saved == null) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('ADB activity saved to $saved'),
-                            ),
-                          );
-                        },
-                  icon: const Icon(Icons.save_alt, size: 18),
-                  label: Text(
-                    provider.isExportingAdbActivity ? 'Exporting…' : 'Export',
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            if (fitted)
-              const Expanded(flex: 2, child: LogPanel())
-            else
-              const SizedBox(height: 170, child: LogPanel()),
+              SizedBox(height: 190 * scale, child: const LogPanel()),
           ],
         );
         return fitHeight && !fitted
             ? SingleChildScrollView(primary: false, child: content)
             : content;
       },
-    );
-  }
-}
-
-class _StatusBanner extends StatelessWidget {
-  final String message;
-  final bool isError;
-
-  final bool isConnected;
-  final VoidCallback? onUsbHelp;
-
-  const _StatusBanner({
-    required this.message,
-    required this.isError,
-    required this.isConnected,
-    this.onUsbHelp,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final foreground = isError
-        ? colorScheme.error
-        : isConnected
-        ? AppColors.success
-        : colorScheme.onSurfaceVariant;
-    final background = isError
-        ? colorScheme.errorContainer
-        : isConnected
-        ? AppColors.success.withValues(alpha: 0.10)
-        : colorScheme.surfaceContainerLow;
-
-    const icon = Icon(Icons.usb, size: 18);
-    const label = Text('USB Help');
-    final buttonStyle = ButtonStyle(
-      visualDensity: VisualDensity.compact,
-      padding: WidgetStateProperty.all(
-        const EdgeInsets.symmetric(horizontal: 10),
-      ),
-    );
-    final action = onUsbHelp == null
-        ? null
-        : isConnected
-        ? OutlinedButton.icon(
-            onPressed: onUsbHelp,
-            style: buttonStyle,
-            icon: icon,
-            label: label,
-          )
-        : FilledButton.icon(
-            onPressed: onUsbHelp,
-            style: buttonStyle,
-            icon: icon,
-            label: label,
-          );
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: action == null ? 10 : 2,
-      ),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: foreground.withValues(alpha: 0.24)),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            isError
-                ? Icons.error_outline
-                : isConnected
-                ? Icons.check_circle
-                : Icons.info_outline,
-            color: foreground,
-            size: 18,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: foreground,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          if (action != null) ...[const SizedBox(width: 8), action],
-        ],
-      ),
     );
   }
 }
@@ -856,18 +892,18 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
+    final theme = Theme.of(context);
     return Row(
       children: [
-        Icon(icon, size: 16, color: colorScheme.primary),
-        const SizedBox(width: 6),
+        Icon(icon, size: 20, color: theme.colorScheme.primary),
+        const SizedBox(width: 9),
         Expanded(
           child: Text(
             label,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: colorScheme.onSurface,
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: theme.colorScheme.onSurface,
               fontWeight: FontWeight.w700,
+              letterSpacing: -0.25,
             ),
           ),
         ),

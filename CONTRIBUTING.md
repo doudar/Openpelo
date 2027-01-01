@@ -41,10 +41,43 @@ connect to a device. From the repository root, run:
 flutter test tool/capture_readme_screenshots_test.dart
 ```
 
-It writes five PNGs to [`images/screenshots`](./images/screenshots). The script
+It writes PNGs to [`images/screenshots`](./images/screenshots). The script
 uses Windows Segoe UI by default; on another platform, set
 `OPENPELO_SCREENSHOT_FONT` to the absolute path of a local TrueType font.
 Review the generated images before committing them with UI changes.
+
+## Cycling stream icons
+
+The desktop app bundles [a small Android launcher](./tool/stream_icons)
+as `assets/stream-icons.apk`. It requires no Android permissions. A receiver
+protected by `android.permission.DUMP` accepts the computer UUID and numeric
+game IDs from the ADB shell. Enabled aliases launch Moonlight's
+[`ShortcutTrampoline`](https://github.com/moonlight-stream/moonlight-android/blob/v12.2/app/src/main/java/com/limelight/ShortcutTrampoline.java)
+with string extras. Keep the game names and **(OpenPelo)** suffix consistent
+between Dart and Java. The IDs follow
+[Sunshine's app ID calculation](https://github.com/SunshineStream/Sunshine/blob/v2026.914.233613/src/process.cpp#L582-L608)
+for unique names with default artwork.
+
+Normal Flutter builds use the bundled APK. To regenerate it and the matching
+PNG previews, use PowerShell 7.4+, a JDK 21 on PATH, Android SDK platform 36
+and build-tools 36.0.0. Set `ANDROID_HOME` and `STREAMS_STORE_PASSWORD` in
+your environment and supply a single-key keystore with matching key and
+store passwords. Keep signing material out of version control.
+
+```powershell
+./tool/stream_icons/build.ps1 -Keystore /path/to/streams.jks
+```
+
+Update `streamIconsSha256` in `lib/providers/app_provider.dart` with the
+lowercase hash printed by the build. Run `flutter test test/stream_icons_test.dart
+test/cycling_streams_dialog_test.dart` to check the bundled asset and setup flow.
+
+The initial bundled helper has a one-time signing key. Reconfiguring the same
+APK works in place. When changing signers, remove only the previous helper
+from the tablet before installing the new build, then recreate the icons.
+Retain the same signing key for subsequent releases. Test all three icons and
+a subset on an Android launcher. Verify a paired host starts the requested
+game and that quitting a stream allows another game to start.
 
 ## Application catalog
 
