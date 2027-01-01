@@ -16,4 +16,18 @@ class InstalledAppModel {
     this.versionName,
     this.sourcePath,
   });
+
+  InstalledAppModel withLabel(String label) => InstalledAppModel(
+    packageName: packageName,
+    label: label,
+    isSystemApp: isSystemApp,
+    versionCode: versionCode,
+    versionName: versionName,
+    sourcePath: sourcePath,
+  );
+
+  static int byLabel(InstalledAppModel a, InstalledAppModel b) {
+    final result = a.label.toLowerCase().compareTo(b.label.toLowerCase());
+    return result != 0 ? result : a.packageName.compareTo(b.packageName);
+  }
 }

@@ -304,6 +304,8 @@ Open **Tools → Installed App Manager** to inspect apps on the selected device.
 
 - **Search apps** finds apps by name or Android package name. Enable **System
   apps** to include built-in apps, and use **Refresh** to reload the list.
+  Apps from the OpenPelo catalog show their catalog name. Other names come from
+  the Android package name.
 - **Size** shows the space each app takes on the tablet. It leaves out the app's
   saved data, which Android doesn't share. Turn on **Largest first** to find
   what to remove. Apps that are part of the system image have no size.
