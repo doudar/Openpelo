@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +11,7 @@ import 'package:openpelo/models/installed_app_model.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/screens/guided_setup_wizard_screen.dart';
 import 'package:openpelo/services/adb_service.dart';
+import 'package:openpelo/services/app_categories.dart';
 import 'package:openpelo/services/config_service.dart';
 import 'package:openpelo/services/usb_diagnostics.dart';
 import 'package:openpelo/theme/app_theme.dart';
@@ -17,6 +20,18 @@ class _ChooseAppsAdb extends AdbService {
   _ChooseAppsAdb() : super(onLog: (_, _) {});
 
   bool failInstalledQuery = false;
+  String platform = 'titan';
+
+  @override
+  Future<ProcessResult> runAdbCommand(
+    List<String> args, {
+    bool allowFailure = false,
+    Duration? timeout,
+    bool logOutput = true,
+  }) async => args.last == 'settings get global peloton_platform'
+      ? ProcessResult(1, 0, '$platform\n', '')
+      : ProcessResult(1, 1, '', '');
+
   List<InstalledAppModel> installedPackages = [
     const InstalledAppModel(
       packageName: 'android',
@@ -445,6 +460,58 @@ void main() {
     );
     await tester.pump();
     return provider;
+  }
+
+  test('the original Bike gets the longer starter list', () {
+    expect(wizardStarterAppIds(isOriginalBike: false), {
+      'bike-studio',
+      'grupetto',
+    });
+    expect(wizardStarterAppIds(isOriginalBike: true), {
+      'bike-studio',
+      'grupetto',
+      'smartspin2k',
+      'openpelo',
+      'material-files',
+    });
+  });
+
+  for (final (platform, model, original) in const [
+    ('v1', 'PLTN-RB1VO-2', true),
+    ('null', 'PLTN-RB1VQ', true),
+    ('unknown', 'RB1V1', true),
+    ('v1', 'G700', true),
+    ('unknown', 'G700', false),
+    ('titan', 'PLTN-TTR01', false),
+    ('prism', 'PLTN-TTR01', false),
+    ('null', 'PLTN-TTR01', false),
+    ('null', 'G700', false),
+  ]) {
+    testWidgets('$model on $platform is ${original ? '' : 'not '}a Bike', (
+      tester,
+    ) async {
+      await openStep3(
+        tester,
+        _ChooseAppsAdb()..platform = platform,
+        device: DeviceModel(
+          serial: 'BIKE1',
+          status: 'device',
+          transport: 'usb',
+          name: 'Peloton Interactive LLC $model',
+          manufacturer: 'Peloton Interactive LLC',
+          hardwareSerial: 'HW_BIKE_1',
+          apiLevel: 30,
+          supportedAbis: const ['arm64-v8a'],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(Chip, 'Grupetto'), findsOneWidget);
+      expect(
+        find.widgetWithText(Chip, 'SmartSpin2k'),
+        original ? findsOneWidget : findsNothing,
+      );
+      expect(find.widgetWithText(Chip, 'Firefox'), findsNothing);
+    });
   }
 
   testWidgets(
