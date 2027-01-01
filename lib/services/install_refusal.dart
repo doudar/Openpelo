@@ -1,6 +1,7 @@
 /// Shown when device firmware blocks an APK without telling ADB.
 const installRefusedMessage =
-    "This device blocked the APK because its signing key isn't allowed.";
+    "This device blocked the APK because its signing key isn't allowed. "
+    "Trying the same APK again won't help. See Troubleshooting in the README.";
 
 /// Prints the device's package manager log.
 const installRefusalLogCommand =
