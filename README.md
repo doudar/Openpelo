@@ -251,7 +251,8 @@ the list.
 are [specific mobile releases](docs/streaming-sources.md) from Aptoide. OpenPelo
 checks each download against its saved SHA-256 hash and installs any required
 APK files together. Sign-in and playback can depend on your subscription,
-region and device certification. Playback on Peloton is untested.
+region and device certification. Hulu playback works on a Bike+. Playback of
+the others on Peloton is untested.
 
 **Netflix** installs over ADB automatically apply the same fixes as **Tools →
 Enable/Disable Built-in Netflix** when OpenPelo finds the Peloton plugin on the
@@ -381,6 +382,7 @@ Open **Tools** in the upper-right corner for these additional controls:
   Netflix exceptions. A firmware update may also re-enable the plugin.
 - **Uninstall Peloton Apps:** choose which Peloton apps to remove. This is an
   advanced option; removing built-in apps can affect normal Peloton features.
+  Packages for bike data, input, sensors and location are not listed.
 - **Restore Peloton:** turn built-in Peloton apps back on and return to the
   original Home screen. See [Restore Peloton](#restore-peloton).
 - **Check For Updates** checks for a newer desktop release. Select **Download

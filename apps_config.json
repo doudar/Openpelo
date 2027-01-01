@@ -350,7 +350,7 @@
       "asset_name": "com.hulu.plus.apk",
       "package_id": "com.hulu.plus",
       "sha256": "e30e83fae2275eb9c38f46e00053f812abfa909db72843aa437c075dc249a735",
-      "description": "Stream shows and movies with a US Hulu subscription.\nPublisher-signed APK from Aptoide. Playback on Peloton is untested."
+      "description": "Stream shows and movies with a US Hulu subscription. Allow location access when asked.\nPublisher-signed APK from Aptoide. Playback works on a Bike+."
     },
     "Plex": {
       "category": "Media & streaming",

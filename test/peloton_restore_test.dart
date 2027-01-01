@@ -28,6 +28,7 @@ class _Tablet extends AdbService {
   String home = _pelotonHome;
   bool failDisabledList = false;
   ProcessResult? homeReply;
+  List<String> installed = [];
   bool refuseChanges = false;
   void Function()? onChange;
   final changes = <String>[];
@@ -80,6 +81,9 @@ class _Tablet extends AdbService {
     }
     return reply('');
   }
+
+  @override
+  Future<List<String>> listPackages(String serial) async => installed;
 
   @override
   Future<String> uninstallPackage(String serial, String packageName) async {
@@ -190,6 +194,18 @@ void main() {
     // It was off in the snapshot, so it stays off unless chosen.
     expect(tablet.states[_optional], PelotonPackageState.disabled);
     expect(await changed(), isEmpty);
+  });
+
+  test('does not offer core packages for removal', () async {
+    tablet.installed = [
+      _main,
+      _affernet,
+      'com.onepeloton.location',
+      'com.onepeloton.inputservice',
+      'com.peloton.service.SensorData',
+      'com.android.settings',
+    ];
+    expect(await provider.scanPelotonPackages(), [_main]);
   });
 
   test('puts back a built-in package removed in OpenPelo', () async {
