@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../mcp/local_server.dart';
 import '../services/device_report.dart';
 import '../services/adb_service.dart';
+import '../services/peloton_restore.dart';
 import '../services/usb_diagnostics.dart';
 import '../services/wireless_connection_manager.dart';
 import '../services/config_service.dart';
@@ -223,6 +224,112 @@ class AppProvider with ChangeNotifier {
 
   Future<DeviceReport> readDeviceReport(DeviceModel device) =>
       DeviceReportService(_adbService).read(device);
+
+  final _snapshotReads = <String, Future<PelotonState?>>{};
+  final _snapshotAttempts = <String>{};
+
+  // Stored under a hash so the preferences hold no readable serial number.
+  String? _snapshotKey(DeviceModel device) {
+    final identity = device.identityKey;
+    return !device.isPeloton || identity == null || device.transport == 'local'
+        ? null
+        : 'peloton_snapshot_${sha256.convert(utf8.encode(identity))}';
+  }
+
+  /// Saves the original Peloton setup once per tablet. An existing snapshot is
+  /// never replaced here, so later changes can't become the "original".
+  Future<PelotonState?> _ensurePelotonSnapshot(DeviceModel device) {
+    final key = _snapshotKey(device);
+    if (key == null) return Future.value();
+    _snapshotAttempts.add(key);
+    return _snapshotReads[key] ??= () async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final saved = PelotonState.decode(prefs.getString(key));
+        if (saved != null) return saved;
+        final state = await PelotonRestoreService(_adbService).read(device);
+        if (state == null || !await prefs.setString(key, state.encode())) {
+          return null;
+        }
+        _onLog('Saved a snapshot of the original Peloton setup.', 'info');
+        return state;
+      } catch (_) {
+        return null;
+      } finally {
+        _snapshotReads.remove(key);
+      }
+    }();
+  }
+
+  /// Quiet first-connection snapshot. Tried once per tablet and session, so a
+  /// tablet that can't be read isn't queried again by every heartbeat.
+  void _snapshotOnConnect() {
+    final device = selectedDevice;
+    if (device == null || isBusy || _disposed) return;
+    final key = _snapshotKey(device);
+    if (key == null || _snapshotAttempts.contains(key)) return;
+    unawaited(_ensurePelotonSnapshot(device));
+  }
+
+  Future<void> _snapshotBeforeChange(DeviceModel device) async {
+    if (_snapshotKey(device) == null) return;
+    if (await _ensurePelotonSnapshot(device) == null) {
+      _onLog('Could not save the original Peloton setup first.', 'error');
+    }
+  }
+
+  Future<PelotonRestorePlan?> readPelotonRestorePlan(DeviceModel device) async {
+    if (selectedDevice != device || isBusy) return null;
+    _setBusy(true);
+    try {
+      final snapshot = await _ensurePelotonSnapshot(device);
+      if (snapshot == null) return null;
+      final current = await PelotonRestoreService(_adbService).read(device);
+      if (current == null || selectedDevice != device) return null;
+      return PelotonRestorePlan(
+        snapshot,
+        planPelotonRestore(snapshot, current),
+      );
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<Map<String, bool>> restorePeloton(
+    DeviceModel device,
+    List<PelotonRestoreItem> items,
+  ) async {
+    if (selectedDevice != device || isBusy) return {};
+    _setBusy(true);
+    try {
+      return await PelotonRestoreService(_adbService).restore(
+        device,
+        items,
+        isTargetCurrent: () => !_disposed && selectedDevice == device,
+      );
+    } catch (e) {
+      _onLog('Restoring Peloton failed: $e', 'error');
+      return {};
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<bool> replacePelotonSnapshot(DeviceModel device) async {
+    final key = _snapshotKey(device);
+    if (selectedDevice != device || key == null || isBusy) return false;
+    _setBusy(true);
+    try {
+      final state = await PelotonRestoreService(_adbService).read(device);
+      if (state == null) return false;
+      final prefs = await SharedPreferences.getInstance();
+      return await prefs.setString(key, state.encode());
+    } catch (_) {
+      return false;
+    } finally {
+      _setBusy(false);
+    }
+  }
 
   Future<List<Map<String, String>>> discoverWirelessServices() =>
       _adbService.getMdnsServices();
@@ -717,6 +824,7 @@ class AppProvider with ChangeNotifier {
       }
       if (devicesChanged || unavailableChanged) notifyListeners();
       unawaited(refreshDeviceResources());
+      _snapshotOnConnect();
       return detected;
     } finally {
       _isCheckingDevices = false;
@@ -1556,6 +1664,7 @@ class AppProvider with ChangeNotifier {
     }
     // Keep the install target and the batch busy state through the plugin check.
     try {
+      await _snapshotBeforeChange(target);
       await _adbService.enableBuiltinNetflix(
         target.serial,
         isTargetCurrent: isCurrent,
@@ -2091,13 +2200,13 @@ class AppProvider with ChangeNotifier {
 
   /// Set the default HOME launcher activity on the selected device.
   Future<bool> setDefaultLauncher(String component) async {
-    if (selectedDevice == null) return false;
+    final target = selectedDevice;
+    if (target == null) return false;
     _setBusy(true);
     try {
-      return await _adbService.setDefaultLauncher(
-        selectedDevice!.serial,
-        component,
-      );
+      await _snapshotBeforeChange(target);
+      if (selectedDevice != target) return false;
+      return await _adbService.setDefaultLauncher(target.serial, component);
     } catch (e) {
       _onLog("Error setting default launcher: $e", 'error');
       return false;
@@ -2263,9 +2372,12 @@ class AppProvider with ChangeNotifier {
   }
 
   Future<Map<String, bool>> setBuiltinNetflixEnabled(bool enabled) async {
-    if (selectedDevice == null) return {};
+    final target = selectedDevice;
+    if (target == null) return {};
     _setBusy(true);
     try {
+      await _snapshotBeforeChange(target);
+      if (selectedDevice != target) return {};
       _onLog(
         enabled
             ? "Applying built-in Netflix support..."
@@ -2273,8 +2385,8 @@ class AppProvider with ChangeNotifier {
         'info',
       );
       return enabled
-          ? await _adbService.enableBuiltinNetflix(selectedDevice!.serial)
-          : await _adbService.disableBuiltinNetflix(selectedDevice!.serial);
+          ? await _adbService.enableBuiltinNetflix(target.serial)
+          : await _adbService.disableBuiltinNetflix(target.serial);
     } catch (e) {
       _onLog("Error updating built-in Netflix support: $e", 'error');
       return {};
@@ -2363,6 +2475,7 @@ class AppProvider with ChangeNotifier {
     int fail = 0;
 
     try {
+      await _snapshotBeforeChange(target);
       for (final pkg in packages) {
         if (selectedDevice != target) break;
         _onLog("Uninstalling $pkg...", 'info');

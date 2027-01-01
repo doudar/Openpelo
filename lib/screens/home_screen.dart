@@ -11,6 +11,7 @@ import '../widgets/file_manager_dialog.dart';
 import '../widgets/guide_dialog.dart';
 import '../widgets/usb_help_dialog.dart';
 import '../widgets/installed_app_manager_dialog.dart';
+import '../widgets/peloton_restore_dialog.dart';
 import '../widgets/peloton_uninstaller_dialog.dart';
 import '../widgets/recessed_pane.dart';
 import '../widgets/screen_mirror_dialog.dart';
@@ -101,6 +102,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     builder: (_) => const PelotonUninstallerDialog(),
                   );
                 }
+              } else if (value == 'restore_peloton') {
+                final device = provider.selectedDevice;
+                if (device != null) {
+                  showDialog(
+                    context: context,
+                    barrierDismissible: false,
+                    builder: (_) => PelotonRestoreDialog(
+                      provider: provider,
+                      device: device,
+                    ),
+                  );
+                }
               } else if (value == 'installed_apps') {
                 if (provider.selectedDevice == null) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -188,6 +201,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 const PopupMenuItem(
                   value: 'uninstall',
                   child: Text('Uninstall Peloton Apps'),
+                ),
+                PopupMenuItem(
+                  value: 'restore_peloton',
+                  enabled:
+                      provider.selectedDevice?.isPeloton == true &&
+                      !provider.isBusy,
+                  child: const Text('Restore Peloton'),
                 ),
                 const PopupMenuItem(
                   value: 'dev_options',
