@@ -1659,7 +1659,8 @@ class AppProvider with ChangeNotifier {
         final sources = [download, ...splits.values];
         var completedPartBytes = 0;
         for (final (index, source) in sources.indexed) {
-          if (_disposed || (cancelToken?.isCanceled ?? false)) {
+          // Stop takes effect between apps, so a started app gets all its parts.
+          if (_disposed) {
             return const CatalogInstallOutcome(
               CatalogInstallResultStatus.canceled,
               message: 'Installation canceled.',
@@ -1871,13 +1872,14 @@ class AppProvider with ChangeNotifier {
   }) {
     final snapshotApps = List<AppModel>.of(apps);
     final completer = Completer<Map<String, CatalogInstallOutcome>>();
+    // Earlier work can hold the queue, and the selection can change meanwhile.
+    final initialTarget = catalogDevice;
     final work = _catalogTail.then((_) async {
       final outcomes = <String, CatalogInstallOutcome>{};
       if (_disposed || snapshotApps.isEmpty) {
         completer.complete(outcomes);
         return;
       }
-      final initialTarget = catalogDevice;
       if (initialTarget == null) {
         const msg = 'Tablet disconnected before installation started.';
         for (final app in snapshotApps) {

@@ -163,8 +163,7 @@ class _GuidedSetupWizardScreenState extends State<GuidedSetupWizardScreen> {
       // Results and retries belong to the tablet they were started on.
       final session = _installSession;
       final device = provider.catalogDevice;
-      return session != null &&
-          (device == null || session.deviceScopeKey == _deviceScopeKey(device));
+      return session != null && (device == null || session.belongsTo(device));
     }
     return false;
   }

@@ -79,6 +79,15 @@ class _Step4Adb extends AdbService {
 
   @override
   Future<bool> isDeviceReachable(String serial) async => reachable;
+
+  // The Restore Peloton snapshot reads the tablet before Home changes.
+  @override
+  Future<ProcessResult> runAdbCommand(
+    List<String> args, {
+    bool allowFailure = false,
+    Duration? timeout,
+    bool logOutput = true,
+  }) async => ProcessResult(1, 1, '', '');
   String defaultLauncher = 'com.onepeloton.Launcher/.MainActivity';
   List<Map<String, String>> launchers = [
     {
@@ -154,6 +163,16 @@ DeviceModel _usbBike() => DeviceModel(
   name: 'Peloton Bike+',
   manufacturer: 'Peloton',
   hardwareSerial: 'HW_BIKE',
+  apiLevel: 30,
+  supportedAbis: const ['arm64-v8a'],
+);
+
+DeviceModel _otherTablet() => DeviceModel(
+  serial: 'USB_OTHER',
+  status: 'device',
+  transport: 'usb',
+  name: 'Other tablet',
+  hardwareSerial: 'HW_OTHER',
   apiLevel: 30,
   supportedAbis: const ['arm64-v8a'],
 );
@@ -821,6 +840,196 @@ void main() {
       );
     },
   );
+
+  test('Stop lets a started split-APK app finish and skips the rest', () async {
+    final adb = _Step4Adb();
+    final probe = _Step4Probe()
+      ..byFilename['split-base.apk'] = ApkMetadata(
+        minSdk: 24,
+        nativeAbis: const [],
+        packageId: 'com.example.splitapp',
+        versionCode: 5,
+        requiredSplitTypes: const ['base__abi'],
+      )
+      ..byFilename['split-1.apk'] = ApkMetadata(
+        minSdk: 24,
+        nativeAbis: const ['arm64-v8a'],
+        packageId: 'com.example.splitapp',
+        splitName: 'config.arm64_v8a',
+        versionCode: 5,
+        splitTypes: const ['base__abi'],
+      );
+    final token = WizardCancelToken();
+    final urls = <String>[];
+    final provider = AppProvider(
+      adbService: adb,
+      localPackages: _TempStaging(),
+      catalogService: CatalogService(probeService: probe),
+      downloadFileWithProgress: (url, file, {onProgress}) async {
+        urls.add(url.path);
+        token.cancel();
+        await file.writeAsBytes(_validZipHeader);
+        return true;
+      },
+    );
+    addTearDown(provider.dispose);
+    final bike = _usbBike();
+    provider.devices = [bike];
+    provider.selectedDevice = bike;
+    final splitApp = AppModel(
+      name: 'SplitStreaming',
+      description: '',
+      url: 'https://example.org/base.apk',
+      assetName: 'split-base.apk',
+      packageId: 'com.example.splitapp',
+      sha256: _validZipSha256,
+      resolvedDownloadUrl: 'https://example.org/base.apk',
+      splits: {
+        'config.arm64_v8a': CatalogDownload(
+          'https://example.org/arm64.apk',
+          sha256: _validZipSha256,
+        ),
+      },
+      metadata: ApkMetadata(
+        minSdk: 24,
+        nativeAbis: const ['arm64-v8a'],
+        packageId: 'com.example.splitapp',
+        versionCode: 5,
+      ),
+    );
+
+    final outcomes = await provider.runWizardInstallBatch(
+      [
+        splitApp,
+        _testApp(
+          'Next app',
+          'org.example.next',
+          resolvedUrl: 'https://example.org/next.apk',
+        ),
+      ],
+      cancelToken: token,
+      onConfirmReinstall: (_) async => false,
+      onProgress: (_, _) {},
+    );
+
+    expect(urls, ['/base.apk', '/arm64.apk']);
+    expect(outcomes['SplitStreaming']!.isInstalled, isTrue);
+    expect(outcomes['Next app']!.status, CatalogInstallResultStatus.canceled);
+  });
+
+  test('a queued batch stays on the tablet it was started for', () async {
+    final downloads = <String>[];
+    final provider = AppProvider(
+      adbService: _Step4Adb(),
+      localPackages: _TempStaging(),
+      catalogService: CatalogService(probeService: _Step4Probe()),
+      downloadFileWithProgress: (url, file, {onProgress}) async {
+        downloads.add(url.path);
+        await file.writeAsBytes(_validZipHeader);
+        return true;
+      },
+    );
+    addTearDown(provider.dispose);
+    final bike = _usbBike();
+    final other = _otherTablet();
+    provider.devices = [bike, other];
+    provider.selectedDevice = bike;
+    final batch = provider.runWizardInstallBatch(
+      [
+        _testApp(
+          'Grupetto',
+          'com.spop.poverlay',
+          resolvedUrl: 'https://example.org/com.spop.poverlay.apk',
+        ),
+      ],
+      onConfirmReinstall: (_) async => false,
+      onProgress: (_, _) {},
+    );
+    provider.selectedDevice = other;
+
+    final outcomes = await batch;
+    expect(downloads, isEmpty);
+    expect(
+      outcomes['Grupetto']!.status,
+      CatalogInstallResultStatus.targetChanged,
+    );
+  });
+
+  testWidgets('Retry and Home screen stay with the tablet that was set up', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1100, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final provider = AppProvider(adbService: _Step4Adb());
+    addTearDown(provider.dispose);
+    final bike = _usbBike();
+    final other = _otherTablet();
+    provider.devices = [bike, other];
+    provider.selectedDevice = other;
+    final app = _testApp('Grupetto', 'com.spop.poverlay');
+    final session =
+        WizardInstallSession(
+            deviceScopeKey: bike.identityKey!,
+            queuedApps: [app],
+            preExistingInstalledPackages: const {'app.lawnchair'},
+            catalogLauncherPackages: defaultCatalogLauncherPackages,
+            initialLaunchers: const [
+              {
+                'package': 'app.lawnchair',
+                'component': 'app.lawnchair/.LawnchairLauncher',
+                'label': 'Lawnchair',
+              },
+            ],
+          )
+          ..hasBatchStarted = true
+          ..progressByAppName[app.name] = const WizardAppProgress(
+            stage: WizardAppStage.failed,
+            message: 'Download failed.',
+          );
+
+    Future<void> show() async {
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: provider,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Scaffold(
+              body: WizardStepInstallFinish(
+                key: UniqueKey(),
+                session: session,
+                onBackToChooseApps: () {},
+                onDone: () {},
+                onSessionChanged: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    bool enabled(String label) => tester
+        .widget<ButtonStyleButton>(
+          find.ancestor(
+            of: find.text(label),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+        )
+        .enabled;
+    const home = 'Set Lawnchair as Default Home Screen';
+
+    await show();
+    expect(find.textContaining('A different tablet is selected'), findsOne);
+    expect(enabled('Retry'), isFalse);
+    expect(enabled(home), isFalse);
+
+    provider.selectedDevice = bike;
+    await show();
+    expect(find.textContaining('A different tablet is selected'), findsNothing);
+    expect(enabled('Retry'), isTrue);
+    expect(enabled(home), isTrue);
+  });
 }
 
 class _WifiTransitionProvider extends AppProvider {
