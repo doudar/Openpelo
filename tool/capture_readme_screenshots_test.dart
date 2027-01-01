@@ -23,6 +23,28 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _ScreenshotProvider extends AppProvider {
   @override
+  Future<List<Map<String, String>>> discoverWirelessServices() async => const [
+    {
+      'name': 'adb-BikePlus-7F3A',
+      'ip': '192.0.2.11',
+      'port': '37123',
+      'type': '_adb-tls-pairing._tcp',
+    },
+    {
+      'name': 'adb-BikePlus-7F3A',
+      'ip': '192.0.2.11',
+      'port': '39123',
+      'type': '_adb-tls-connect._tcp',
+    },
+    {
+      'name': 'adb-LivingRoomTV',
+      'ip': '192.0.2.12',
+      'port': '5555',
+      'type': '_adb._tcp',
+    },
+  ];
+
+  @override
   Future<DeviceReport> readDeviceReport(DeviceModel device) async =>
       DeviceReport(
         {
@@ -97,6 +119,16 @@ class _ScreenshotProvider extends AppProvider {
           versionCode: 71,
         )
       : null;
+
+  @override
+  Future<Map<String, int>> installedAppSizes(
+    List<InstalledAppModel> apps,
+  ) async => {
+    'com.aurora.store': 21 << 20,
+    'org.mozilla.focus': 253 << 20,
+    'app.lawnchair': 18 << 20,
+    'me.zhanghai.android.files': 17 << 20,
+  };
 
   @override
   Future<List<InstalledAppModel>> listInstalledApps({
@@ -266,10 +298,10 @@ void main() {
     }
 
     await capture('overview');
-    await tester.tap(find.text('Wi-Fi ADB'));
+    await tester.tap(find.text('New Wi-Fi'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text("I'm Ready - Connect Device"));
-    await tester.pumpAndSettle();
+    expect(find.text('Ready to pair'), findsOneWidget);
+    expect(find.text('Available'), findsOneWidget);
     await capture('wireless-connection');
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();

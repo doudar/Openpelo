@@ -10,18 +10,27 @@ const ip = '192.168.1.172';
 const endpoint = '$ip:5555';
 const hardwareId = 'PELOTON123';
 const identityKey = '["Peloton Interactive LLC","PELOTON123"]';
+const otherKey = '["Amazon","KINDLE123"]';
 const tlsSerial = 'adb-PELOTON123-test (2)._adb-tls-connect._tcp';
 
-DeviceModel peloton({bool legacy = false, String address = ip}) => DeviceModel(
-  serial: legacy ? '$address:5555' : tlsSerial,
+Map<String, String> tlsTarget(String port) => {'ip': ip, 'port': port};
+
+DeviceModel peloton({String? port}) => DeviceModel(
+  serial: port == null ? tlsSerial : '$ip:$port',
   status: 'device',
   transport: 'wifi',
-  ip: legacy ? address : null,
-  port: legacy ? '5555' : null,
+  ip: port == null ? null : ip,
+  port: port,
   name: 'Peloton Interactive LLC PLTN-RB1VO-2',
   hardwareSerial: hardwareId,
   manufacturer: 'Peloton Interactive LLC',
 );
+
+Map<String, String> service(
+  String port, {
+  String type = '_adb-tls-connect._tcp',
+  String address = ip,
+}) => {'ip': address, 'port': port, 'type': type};
 
 final kindle = DeviceModel(
   serial: 'KINDLE123',
@@ -40,6 +49,7 @@ class FakeAdb extends AdbService {
   bool wrongEndpoint = false;
   bool wrongSource = false;
   bool identityTimeout = false;
+  List<Map<String, String>> services = [];
   String address = ip;
   Completer<void>? connectionGate;
 
@@ -51,11 +61,11 @@ class FakeAdb extends AdbService {
   @override
   Future<bool> isExpectedDevice(String serial, String id) async {
     calls.add('verify $serial $id');
-    if (serial.endsWith(':5555') && identityTimeout) {
+    if (serial.contains(':') && identityTimeout) {
       throw TimeoutException('identity');
     }
     return id == expectedIdentity &&
-        !(serial.endsWith(':5555') ? wrongEndpoint : wrongSource);
+        !(serial.contains(':') ? wrongEndpoint : wrongSource);
   }
 
   @override
@@ -69,6 +79,17 @@ class FakeAdb extends AdbService {
     calls.add('connect $address:5555');
     if (connectionGate != null) await connectionGate!.future;
     if (!listenerEnabled || !reachable) throw StateError('Connection refused');
+  }
+
+  @override
+  Future<List<Map<String, String>>> getMdnsServices() async {
+    calls.add('discover');
+    return services;
+  }
+
+  @override
+  Future<void> connectWifi(String ip, {String port = '5555'}) async {
+    calls.add('connect $ip:$port');
   }
 
   @override
@@ -102,27 +123,37 @@ void main() {
       },
       onBusy: busy.add,
       now: () => clock,
-      delay: (_) async {},
     );
   });
 
   test(
-    'sets up verified Peloton, resolves IP before restart, leaves Kindle alone',
+    'remembers a live TLS session without restarting it or probing every heartbeat',
     () async {
       expect(await manager.maintain([kindle, peloton()]), isTrue);
-      expect(adb.calls, [
-        'verify $tlsSerial $identityKey',
-        'ip $tlsSerial',
-        'connect $endpoint',
-        'verify $tlsSerial $identityKey',
-        'tcpip $tlsSerial',
-        'connect $endpoint',
-        'verify $endpoint $identityKey',
-      ]);
+      expect(await manager.maintain([kindle, peloton()]), isFalse);
+      expect(adb.calls, ['verify $tlsSerial $identityKey', 'ip $tlsSerial']);
       expect(jsonDecode(saved.single), {identityKey: ip});
       expect(busy, [true, false]);
     },
   );
+
+  test('resolves only the verified identity and serial while online', () async {
+    manager.restore(jsonEncode({identityKey: ip}));
+    expect(manager.verifiedAddressFor(peloton()), isNull);
+    expect(await manager.maintain([peloton()]), isTrue);
+    expect(manager.verifiedAddressFor(peloton()), ip);
+    expect(manager.verifiedAddressFor(peloton(port: '39001')), isNull);
+    final other = DeviceModel(
+      serial: tlsSerial,
+      status: 'device',
+      transport: 'wifi',
+      manufacturer: 'Peloton Interactive LLC',
+      hardwareSerial: 'another tablet',
+    );
+    expect(manager.verifiedAddressFor(other), isNull);
+    expect(await manager.maintain([]), isFalse);
+    expect(manager.verifiedAddressFor(peloton()), isNull);
+  });
 
   test('reconnects after app restart with no TLS transport', () async {
     manager.restore(jsonEncode({identityKey: ip}));
@@ -133,12 +164,170 @@ void main() {
   });
 
   test(
+    'rediscovers a changed TLS port only when the device drops out',
+    () async {
+      manager.restore(jsonEncode({identityKey: ip}));
+      for (final port in ['39001', '45002']) {
+        adb.services = [
+          service('32000', type: '_adb-tls-pairing._tcp'),
+          service('39876', address: '192.168.1.20'),
+          service(port),
+          service(port),
+        ];
+        expect(await manager.maintain([kindle]), isTrue);
+        expect(await manager.maintain([kindle, peloton(port: port)]), isFalse);
+        expect(adb.calls, [
+          if (port == '39001') 'connect $endpoint',
+          'discover',
+          'connect $ip:$port',
+          'verify $ip:$port $identityKey',
+        ]);
+        expect(jsonDecode(saved.last), {identityKey: tlsTarget(port)});
+        adb.calls.clear();
+      }
+      expect(saved.length, 2);
+    },
+  );
+
+  test(
+    'a verified TLS port survives named aliases and a quiet restart',
+    () async {
+      const port = '39001';
+      manager.restore(jsonEncode({otherKey: '192.168.1.20'}));
+      final direct = peloton(port: port);
+      expect(await manager.maintain([peloton(), direct]), isTrue);
+      expect(adb.calls, ['verify $ip:$port $identityKey']);
+      expect(jsonDecode(saved.single), {
+        identityKey: tlsTarget(port),
+        otherKey: '192.168.1.20',
+      });
+      expect(await manager.maintain([peloton()]), isTrue);
+      expect(saved, hasLength(1));
+      final restored = WirelessConnectionManager(
+        adb: adb,
+        save: (data) async => saved.add(data),
+        onBusy: busy.add,
+      )..restore(saved.single);
+      adb.calls.clear();
+      expect(restored.rememberedAddresses, {ip, '192.168.1.20'});
+      expect(await restored.retryAddress(ip, [kindle]), isTrue);
+      expect(adb.calls, [
+        'discover',
+        'connect $ip:$port',
+        'verify $ip:$port $identityKey',
+      ]);
+      expect(saved, hasLength(1));
+    },
+  );
+
+  test('retry targets one saved IP and bypasses only its backoff', () async {
+    manager.restore(jsonEncode({otherKey: '192.168.1.20', identityKey: ip}));
+    expect(await manager.maintain([]), isFalse);
+    expect(await manager.maintain([]), isFalse);
+    adb.calls.clear();
+    adb.listenerEnabled = true;
+    expect(await manager.retryAddress('192.168.1.10', []), isFalse);
+    expect(await manager.retryAddress(ip, []), isTrue);
+    expect(await manager.maintain([peloton(port: '5555')]), isFalse);
+    expect(adb.calls, ['connect $endpoint', 'verify $endpoint $identityKey']);
+  });
+
+  test(
+    'explicit connection remembers the new endpoint during backoff',
+    () async {
+      manager.restore(jsonEncode({identityKey: '192.168.1.20'}));
+      expect(await manager.maintain([]), isFalse);
+      adb.calls.clear();
+      final direct = peloton(port: '39001');
+      expect(await manager.rememberConnected(direct), isTrue);
+      expect(await manager.maintain([direct]), isFalse);
+      expect(adb.calls, ['verify $ip:39001 $identityKey']);
+      expect(jsonDecode(saved.single), {identityKey: tlsTarget('39001')});
+      expect(manager.rememberedAddresses, {ip});
+    },
+  );
+
+  test('retry leaves another live device at the saved IP untouched', () async {
+    manager.restore(jsonEncode({otherKey: tlsTarget('39001')}));
+    expect(await manager.retryAddress(ip, [peloton(port: '39001')]), isFalse);
+    expect(adb.calls, isEmpty);
+    expect(saved, isEmpty);
+  });
+
+  test(
+    'saved TLS reconnect verifies identity before trusting a silent IP',
+    () async {
+      manager.restore(jsonEncode({identityKey: tlsTarget('39001')}));
+      adb.wrongEndpoint = true;
+      expect(await manager.maintain([]), isFalse);
+      expect(adb.calls, [
+        'discover',
+        'connect $ip:39001',
+        'verify $ip:39001 $identityKey',
+        'disconnect $ip:39001',
+      ]);
+      expect(saved, isEmpty);
+    },
+  );
+
+  test('two identities at a remembered IP prevent guessing a target', () async {
+    manager.restore(
+      jsonEncode({identityKey: tlsTarget('39001'), otherKey: ip}),
+    );
+    expect(manager.rememberedAddresses, isEmpty);
+    expect(await manager.retryAddress(ip, []), isFalse);
+    expect(await manager.maintain([]), isFalse);
+    expect(adb.calls, isEmpty);
+  });
+
+  test('ignores malformed TLS preferences', () async {
+    for (final port in ['0', '65536', '5555', 'unknown', '39001;']) {
+      manager.restore(jsonEncode({identityKey: tlsTarget(port)}));
+    }
+    expect(manager.rememberedAddresses, isEmpty);
+    expect(await manager.maintain([]), isFalse);
+    expect(adb.calls, isEmpty);
+  });
+
+  for (final (reason, services) in [
+    ('pairing only', [service('32000', type: '_adb-tls-pairing._tcp')]),
+    ('other IP', [service('39876', address: '192.168.1.20')]),
+    ('ambiguous ports', [service('39001'), service('45002')]),
+    ('non-TLS service', [service('39001', type: '_adb._tcp')]),
+  ]) {
+    test('does not guess a TLS endpoint for $reason', () async {
+      manager.restore(jsonEncode({identityKey: ip}));
+      adb.services = services;
+      expect(await manager.maintain([]), isFalse);
+      expect(adb.calls, ['connect $endpoint', 'discover']);
+    });
+  }
+
+  test(
+    'disconnects a discovered TLS endpoint with the wrong identity',
+    () async {
+      manager.restore(jsonEncode({identityKey: ip}));
+      adb.services = [service('39001')];
+      adb.wrongEndpoint = true;
+      expect(await manager.maintain([]), isFalse);
+      expect(adb.calls, [
+        'connect $endpoint',
+        'discover',
+        'connect $ip:39001',
+        'verify $ip:39001 $identityKey',
+        'disconnect $ip:39001',
+      ]);
+      expect(saved, isEmpty);
+    },
+  );
+
+  test(
     'learns an already connected legacy endpoint without restarting ADB',
     () async {
-      expect(await manager.maintain([peloton(legacy: true), kindle]), isTrue);
+      expect(await manager.maintain([peloton(port: '5555'), kindle]), isTrue);
       adb.calls.clear();
       expect(
-        await manager.maintain([peloton(), peloton(legacy: true), kindle]),
+        await manager.maintain([peloton(), peloton(port: '5555'), kindle]),
         isFalse,
       );
       expect(adb.calls, isEmpty);
@@ -183,7 +372,10 @@ void main() {
       );
       adb.expectedIdentity = tablet.identityKey!;
       expect(await manager.maintain([kindle, tablet]), isTrue);
-      expect(adb.calls, contains('tcpip ${tablet.serial}'));
+      expect(adb.calls, [
+        'verify ${tablet.serial} ${tablet.identityKey}',
+        'ip ${tablet.serial}',
+      ]);
       expect(jsonDecode(saved.single), {tablet.identityKey: ip});
       final restored = WirelessConnectionManager(
         adb: adb,
@@ -191,6 +383,7 @@ void main() {
         onBusy: (_) {},
       )..restore(saved.single);
       adb.calls.clear();
+      adb.listenerEnabled = true;
       expect(await restored.maintain([kindle]), isTrue);
       expect(adb.calls, [
         'connect $endpoint',
@@ -199,15 +392,12 @@ void main() {
     },
   );
 
-  test(
-    'rejects source identity mismatch before saving or enabling TCP/IP',
-    () async {
-      adb.wrongSource = true;
-      expect(await manager.maintain([peloton()]), isFalse);
-      expect(adb.calls, ['verify $tlsSerial $identityKey']);
-      expect(saved, isEmpty);
-    },
-  );
+  test('rejects source identity mismatch before saving', () async {
+    adb.wrongSource = true;
+    expect(await manager.maintain([peloton()]), isFalse);
+    expect(adb.calls, ['verify $tlsSerial $identityKey']);
+    expect(saved, isEmpty);
+  });
 
   test(
     'disconnects a reassigned IP and never configures its new occupant',
@@ -267,29 +457,33 @@ void main() {
     expect(await manager.maintain([]), isFalse);
     clock = clock.add(const Duration(seconds: 5));
     await manager.maintain([]);
-    expect(adb.calls.length, 1);
+    expect(adb.calls, ['connect $endpoint', 'discover']);
     clock = clock.add(const Duration(seconds: 5));
     await manager.maintain([]);
-    expect(adb.calls.length, 2);
+    expect(adb.calls, [
+      'connect $endpoint',
+      'discover',
+      'connect $endpoint',
+      'discover',
+    ]);
     clock = clock.add(const Duration(seconds: 19));
     await manager.maintain([]);
-    expect(adb.calls.length, 2);
+    expect(adb.calls.length, 4);
     clock = clock.add(const Duration(seconds: 1));
     adb.listenerEnabled = true;
     expect(await manager.maintain([]), isTrue);
     expect(await manager.maintain([]), isTrue);
   });
 
-  test('does not overlap attempts or restart ADB after disposal', () async {
+  test('does not overlap attempts or start discovery after disposal', () async {
+    manager.restore(jsonEncode({identityKey: ip}));
     adb.connectionGate = Completer<void>();
-    final pending = manager.maintain([peloton()]);
-    // Allow identity, IP lookup and preference saving to complete.
-    await Future<void>.delayed(Duration.zero);
-    expect(await manager.maintain([peloton()]), isFalse);
+    final pending = manager.maintain([]);
+    expect(await manager.maintain([]), isFalse);
     manager.dispose();
     adb.connectionGate!.complete();
     expect(await pending, isFalse);
-    expect(adb.calls.where((c) => c.startsWith('tcpip')), isEmpty);
+    expect(adb.calls, ['connect $endpoint']);
     expect(busy, [true, false]);
   });
 
@@ -313,7 +507,7 @@ void main() {
         hardwareSerial: hardwareId,
         manufacturer: 'Peloton Interactive LLC',
       );
-      final legacy = peloton(legacy: true);
+      final legacy = peloton(port: '5555');
       expect(prioritizeDeviceConnections([kindle, peloton(), legacy, usb]), [
         legacy,
         usb,
@@ -344,5 +538,15 @@ void main() {
       kindle,
       otherLegacy,
     ]);
+  });
+
+  test('one explicit TLS address replaces its named alias in either order', () {
+    final direct = peloton(port: '44000');
+    for (final devices in [
+      [peloton(), direct],
+      [direct, peloton()],
+    ]) {
+      expect(prioritizeDeviceConnections(devices), [direct]);
+    }
   });
 }

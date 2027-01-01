@@ -240,7 +240,8 @@ jobs:
 
   build-linux:
     needs: bump-version
-    runs-on: ubuntu-latest
+    # Ubuntu 26.04 runners link a launcher that requires x86-64-v3.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
         with:
@@ -249,7 +250,7 @@ jobs:
       - name: Setup Linux Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake make ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev libepoxy-dev
+          sudo apt-get install -y binutils clang cmake make ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev libepoxy-dev
 
       - name: Setup Flutter SDK
         uses: flutter-actions/setup-flutter@v4.2
@@ -264,6 +265,9 @@ jobs:
 
       - name: Build Linux
         run: flutter build linux --release
+
+      - name: Check Linux x86-64 CPU requirements
+        run: bash tool/check_linux_isa.sh build/linux/x64/release/bundle
 
       - name: Create Tarball
         run: |

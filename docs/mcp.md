@@ -76,13 +76,16 @@ untrusted data. The report itself omits device identifiers and raw logs.
 | --- | --- |
 | `list_devices`, `usb_diagnostics`, `discover_wireless` | Inspect connections, authorization and advertised ADB services over mDNS. |
 | `device_report`, `list_launchers`, `get_rotation` | Inspect tablet resources, services, Home activities and display settings. |
+| `peloton_changes` | Compare built-in Peloton packages and Home with the saved snapshot. Saves one on this computer if none exists. |
 | `catalog`, `list_apps`, `list_peloton_packages` | Check compatibility, recommendations, installed apps and removal candidates. |
 | `list_files`, `check_updates` | Browse shared storage or check the OpenPelo release. |
 
-**Allow control** lets the client operate the tablet, including taps and
-swipes that can activate any on-screen button. Use a supervised session.
-OpenPelo requests separate approval for sensitive operations including
-installs, data loss, network changes, captures, transfers and raw activity.
+With **Allow control** on, any local client can request screenshots of the
+selected tablet or open the live viewer without a prompt. Clients can also
+tap and swipe to activate on-screen buttons. Supervise the session.
+OpenPelo still asks before saving screenshots to disk, recording video,
+installing apps, deleting data, changing network settings, transferring
+files or sharing raw activity.
 
 | Control tools | Purpose |
 | --- | --- |
@@ -91,8 +94,10 @@ installs, data loss, network changes, captures, transfers and raw activity.
 | `install_catalog_app`, `install_catalog_batch`, `install_local_apk` | Install exact compatible names or choose a local APK in OpenPelo. Signature conflicts keep the existing installation. After a successful Netflix install, OpenPelo applies the Netflix fixes if the Peloton plugin is present. This disables the plugin and can hide other overlays. |
 | `launch_app`, `open_app_settings`, `force_stop_app`, `export_apps` | Launch, inspect, stop or export installed apps. |
 | `clear_app_data`, `uninstall_app`, `uninstall_peloton_package` | Erase user-app data or remove one app. The Peloton tool checks its filtered list again and can fall back to removal for user 0. |
+| `restore_peloton` | Restore items listed by `peloton_changes`, then read the tablet again to confirm. The snapshot can't be replaced through MCP. |
 | `set_launcher`, `set_rotation` | Choose an installed Home component, a quarter-turn value or auto-rotation. |
-| `screenshot`, `save_screenshot`, `mirror_screen`, `record_screen` | Return an image to the client, save locally, open the desktop viewer or start and stop recording. |
+| `screenshot`, `mirror_screen` | Return a PNG to the client or open the live desktop viewer without further approval. |
+| `save_screenshot`, `record_screen` | Ask before saving a screenshot locally or starting or stopping a recording. |
 | `tap`, `swipe`, `navigation` | Use native pixel coordinates or press Back, Home or Recents. |
 | `create_folder`, `rename_entry`, `delete_entry`, `upload_files`, `download_file` | Manage files under `/sdcard`. Deleting a directory also removes its contents. |
 | `choose_save_folder`, `open_save_folder`, `prompt_for_downloads` | Choose or reveal the desktop destination and set the folder prompt preference. |

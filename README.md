@@ -77,14 +77,13 @@ Choose **Connected device** to manage another device from the host phone.
   phone acting as the USB host (use an OTG adapter if needed). Tap **Connect
   USB** in OpenPelo, grant the phone access to the USB device, and accept
   **Allow USB debugging** on the target.
-- **Wi-Fi** — With both devices on the same network, open **Wi-Fi ADB** on the
-  phone and **Wireless debugging → Pair device with pairing code** on an Android
-  11+ target. Enter the target IP, pairing port and six-digit code. You can
-  leave the connection port blank while pairing. Then use the connection port
-  on the target’s main Wireless debugging screen. OpenPelo remembers its
-  pairing key across app restarts.
+- **Wi-Fi** — Join the same trusted network on both devices. On the Android
+  11+ target, open **Wireless debugging → Pair device with pairing code**.
+  On the phone, open **New Wi-Fi**, tap the target’s blue **Ready to pair**
+  tile, enter the six-digit code and tap **Connect**. OpenPelo remembers
+  its pairing key across app restarts.
 - **USB to Wi-Fi** — For a target without a pairing-code option, connect USB
-  first, then choose **Pair using USB** on the wireless form. Keep the cable
+  first, then choose **New Wi-Fi → Pair using USB**. Keep the cable
   connected until OpenPelo confirms the Wi-Fi connection.
 
 ### USB
@@ -108,33 +107,52 @@ troubleshooting. A firmware reset is not a routine connection step.
 
 ### WiFi
 
-![Wireless Connection screen with discovery, USB setup, pairing fields, and connection status](./images/screenshots/wireless-connection.png)
+![Wireless Connection showing a green connected device and blue devices available to pair or connect](./images/screenshots/wireless-connection.png)
 
 On **Android 10 or earlier** and on tablets without pairing codes, start
 with [WiFi through USB](#set-up-wifi-through-usb). On newer devices with
 a pairing code, follow these steps.
 
-1. Connect the computer and Android device to the same trusted local network.
-2. Open **Wi-Fi ADB**, follow the guide, and click
-   **I'm Ready - Connect Device**.
-3. For a new Android 11+ wireless-debugging connection, open the device's
-   **Pair device with pairing code** dialog. Enter its IP address, **Pairing
-   Port**, and six-digit **Pairing Code** in OpenPelo.
-4. Enter the **Connection Port** from the device's main Wireless debugging
-   screen. This is usually different from the pairing port.
-5. Click **Connect** and check the status below the form. Click **Done** to
-   return to the home screen, or **Connect Another** to clear the form and add
-   another device.
+1. Connect the tablet and the device running OpenPelo to the same trusted
+   network. Open **New Wi-Fi** in OpenPelo. It scans automatically and keeps
+   the device list up to date.
+2. On the tablet, open **Developer options → Wireless debugging**, turn it
+   on and choose **Pair device with pairing code**. Leave the dialog open.
+3. Choose the tablet’s blue **Ready to pair** tile in OpenPelo. Check that
+   the IP address matches the tablet, enter the six-digit **Pairing Code**
+   and select **Connect**. OpenPelo finds the ports automatically.
+4. Select the green **Connected** tile to use that device on the home screen,
+   or choose **Done** to return.
 
-Use **Scan for Devices** to find your device and fill in its connection details.
-Enter the pairing code shown on the device yourself. If the scan finds nothing,
-enter the details manually. You only need the pairing code and pairing port
-the first time you pair a device.
+If the tile says **Paired**, leave **Wireless debugging** on. OpenPelo keeps
+looking for the tablet while this screen is open. You can tap the tile to
+retry without entering the code again.
+
+For a previously paired device, select its blue **Available** tile to reconnect.
+If the tile says **Unauthorized**, tap it for help. Unlock the device and approve
+**Allow USB debugging?** only if you recognize the computer. This prompt can appear over
+Wi-Fi. If it doesn't appear, check **Developer options → USB debugging** or
+pair again through **Wireless debugging**. The tile turns green after ADB
+confirms the connection.
+
+If the tablet is missing, choose **Scan again**. **Setup guide** walks you
+through the tablet settings.
+
+If your network blocks discovery, choose **Enter manually**. On the tablet’s
+main **Wireless debugging** screen, look for **IP address & port**. The IP
+address comes before the colon and the **Connection Port** comes after it.
+Use **5555** for the connection port if you set up Wi-Fi with **Pair using USB**.
+
+For a new pairing, open **Pair device with pairing code**. The number after
+the colon in that pop-up is the **Pairing Port**. Enter the six-digit
+**Pairing Code** from the same pop-up. To pair now and connect later, leave
+**Connection Port** blank and select **Pair only**. To reconnect, enter just
+the IP address and connection port and leave both pairing fields blank.
 
 ### Set up WiFi through USB
 
 With USB debugging authorized and both devices on the same trusted WiFi
-network, open **Wi-Fi ADB → Pair using USB**. You don't need a pairing code.
+network, open **New Wi-Fi → Pair using USB**. You don't need a pairing code.
 Choose your device if prompted. Once **Wireless ADB Enabled** appears, you
 can unplug the cable and continue over WiFi. If the tablet restarts, you
 may have to repeat USB setup. See the [Android ADB instructions](https://developer.android.com/tools/adb#wireless)
@@ -142,11 +160,15 @@ and this [Bike+ setup example](https://github.com/jimbasilio/peloton-bike-plus-g
 
 ### Automatic WiFi connection
 
-After your first WiFi connection, OpenPelo remembers supported devices and
-tries to reconnect automatically, including when you reopen the app. If it
-doesn't reconnect after a network change, enter its current IP and connection
-port in **Wi-Fi ADB**. For an active USB-enabled connection, use port **5555**
-and leave the pairing fields blank.
+OpenPelo remembers the last verified connection address and port on desktop.
+When you reopen the app, it looks for a new port at that address. If the
+tablet stops advertising, OpenPelo can retry the saved port and check the
+tablet’s identity. In **New Wi-Fi**, tap **Saved** to retry immediately.
+
+If your tablet changes networks, open **New Wi-Fi** and select its
+**Available** tile. To reconnect manually after USB setup, choose **Enter
+manually**, use the current IP and port **5555**, and leave both pairing
+fields blank.
 
 ## Feature walkthrough
 
@@ -237,7 +259,14 @@ the list.
 are [specific mobile releases](docs/streaming-sources.md) from Aptoide. OpenPelo
 checks each download against its saved SHA-256 hash and installs any required
 APK files together. Sign-in and playback can depend on your subscription,
-region and device certification. Playback on Peloton is untested.
+region and device certification. Hulu playback works on a Bike+. Playback of
+the others on Peloton is untested.
+
+**HBO Max** and **Disney+** aren't in the catalog. OpenPelo's download source has
+no HBO Max release for Peloton's Android version and doesn't carry Disney+.
+Install them from **Aurora Store** instead. HBO Max 22.2.1.2 and Disney+ 26.23.1
+both played on a Bike+. HBO Max video is black in **Remote Control** because the
+app blocks screen capture, but it shows normally on the tablet.
 
 **Netflix** installs over ADB automatically apply the same fixes as **Tools →
 Enable/Disable Built-in Netflix** when OpenPelo finds the Peloton plugin on the
@@ -283,6 +312,11 @@ Open **Tools → Installed App Manager** to inspect apps on the selected device.
 
 - **Search apps** finds apps by name or Android package name. Enable **System
   apps** to include built-in apps, and use **Refresh** to reload the list.
+  Apps from the OpenPelo catalog show their catalog name. Other names come from
+  the Android package name.
+- **Size** shows the space each app takes on the tablet. It leaves out the app's
+  saved data, which Android doesn't share. Turn on **Largest first** to find
+  what to remove. Apps that are part of the system image have no size.
 - **Launch** starts an app and opens the remote screen view. **Force stop**
   stops the app; **App settings** opens its Android settings and the remote
   screen view so you can interact with them.
@@ -311,6 +345,12 @@ shortcuts to **sdcard**, **Download**, **DCIM**, and **Movies**.
    **More actions → Download to...** selects a destination for just that
    download. **Rename** and **Delete** operate on the device; deletion requires
    confirmation.
+
+**Find large files** lists everything over 10 MB in shared storage, largest
+first, with the folder each file is in. Use it when the tablet is low on space.
+Screen recordings and old installers are common finds. Download anything you
+want to keep before deleting it. Files under `Android` belong to installed apps,
+so OpenPelo warns you before deleting one.
 
 The bottom of the dialog shows the download destination. **Change** updates the
 save folder, while **Ask each time** prompts for a destination for each download.
@@ -367,6 +407,9 @@ Open **Tools** in the upper-right corner for these additional controls:
   Netflix exceptions. A firmware update may also re-enable the plugin.
 - **Uninstall Peloton Apps:** choose which Peloton apps to remove. This is an
   advanced option; removing built-in apps can affect normal Peloton features.
+  Packages for bike data, input, sensors and location are not listed.
+- **Restore Peloton:** turn built-in Peloton apps back on and return to the
+  original Home screen. See [Restore Peloton](#restore-peloton).
 - **Check For Updates** checks for a newer desktop release. Select **Download
   update** on the home screen. OpenPelo verifies the package, then lets you
   choose when to finish the update. On Windows, select **Open installer** and
@@ -375,6 +418,24 @@ Open **Tools** in the upper-right corner for these additional controls:
   quit OpenPelo, and extract the full bundle into your OpenPelo folder before
   relaunching. **View release** opens the GitHub release when a verified
   package is unavailable for your platform.
+
+### Restore Peloton
+
+OpenPelo saves a snapshot the first time it connects to each Peloton: the
+Home screen and which built-in Peloton packages are on, off or removed. It is
+kept on your computer and is not replaced automatically.
+
+Open **Tools → Restore Peloton** to compare the tablet with its snapshot.
+Changes are selected for you. Packages that were already off are listed
+separately and left unselected, since a tablet may have come that way. If you
+changed the tablet before its first snapshot, choose those items yourself.
+Click **Restore selected**, then restart the tablet.
+
+Before you uninstall an app that replaced the Home screen or turned off
+Peloton apps, use **Restore Peloton** first. Restoring does not remove other
+apps, or bring back Peloton app data or updates. Packages missing from the
+firmware can't be put back. Use **Replace snapshot** only when Peloton works
+normally, such as after a firmware update.
 
 ### Device report
 
@@ -399,23 +460,26 @@ status on the selected tablet.
 
 **Any app on this computer can connect while the server is running.**
 Access defaults to read-only. Turn on **Allow control** only if you trust
-local apps to operate the tablet. OpenPelo remembers your access mode and
-starts the server when you reopen the app. Choose **Stop server** to turn
-off automatic startup. See [MCP setup and tool reference](docs/mcp.md)
-for upgrade instructions, permissions and examples.
+local apps to view and control the tablet screen without asking each time.
+OpenPelo remembers your access mode and starts the server when you reopen
+the app. Choose **Stop server** to turn off automatic startup. See
+[MCP setup and tool reference](docs/mcp.md) for upgrade instructions,
+permissions and examples.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
 | No device or empty catalog | Enable USB debugging, use a data-capable cable, accept the device's authorization prompt, click **Refresh Devices**, and select **Target Device**. |
-| Wireless pairing fails | Check the current six-digit code and pairing port in the device's pairing dialog. The connection port comes from the main Wireless debugging screen. |
-| Scan finds nothing | Check that both devices are on the same network and wireless debugging is enabled. Try entering the address and ports manually. |
-| Wi-Fi connection fails on macOS | Allow OpenPelo under **System Settings → Privacy & Security → Local Network**, then retry. The permission covers device discovery, Wi-Fi ADB, and remote viewing. |
-| A remembered WiFi device stops reconnecting | Check the network and tablet IP. After a reboot, try **Wi-Fi ADB → Pair using USB** again or turn Wireless debugging back on if available. |
+| Wi-Fi times out or ADB reports a protocol fault | Turn **Wi-Fi** off and back on in the Peloton’s network settings. Reopen **Wireless debugging** and, if pairing, get a fresh code. Choose **Scan again** in OpenPelo. |
+| Wireless pairing fails | Keep the pairing dialog open, match the tablet’s IP address to the **Ready to pair** tile and enter the current six-digit code. |
+| Scan finds nothing | Check that both devices are on the same network and **Wireless debugging** is on. Choose **Scan again** or **Enter manually**. |
+| Wi-Fi connection fails on macOS | Allow OpenPelo under **System Settings → Privacy & Security → Local Network**, then retry. The permission covers device discovery, wireless connections, and remote viewing. |
+| A remembered WiFi device stops reconnecting | Check the network and tablet IP. After a reboot, try **New Wi-Fi → Pair using USB** again or turn Wireless debugging back on if available. |
 | An APK will not install | Check **ADB Messages** for the reason. Make sure the app supports your device and Android version. If you see **Signature Mismatch**, read the reinstall prompt before continuing. |
 | Grupetto finds HeartCast but shows no heart rate | Try connecting in Grupetto’s **Sensors** menu and enabling **Reconnect by name**. If you previously paired HeartCast in Android, an old pairing may interfere. See this [Bike+ troubleshooting example](https://github.com/jimbasilio/peloton-bike-plus-guide/blob/main/AGENT_PLAYBOOK.md#3-fixing-heartcast-iphone--apple-watch-ble-hr-not-connecting-to-grupetto) before changing pairings. |
 | A file or setting cannot be accessed | Some system folders and settings are protected by Android. Check **ADB Messages** for details. |
+| Video is black in Remote Control or a recording, but menus show | Look at the tablet's own screen. Some streaming apps block screen capture while playing normally on the tablet. OpenPelo can't show or record that video. |
 | Capture controls are missing from view | Scroll the home page to **Downloads & Media**, or enlarge the window. |
 
 ## For contributors

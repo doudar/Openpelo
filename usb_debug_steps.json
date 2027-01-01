@@ -22,7 +22,7 @@
         },
         {
             "title": "Optional Wi-Fi connection",
-            "description": "On the same trusted Wi-Fi network, open Wi-Fi ADB and choose Pair using USB. Keep the cable connected until OpenPelo confirms the Wi-Fi connection. You may need to repeat this after a restart."
+            "description": "On the same trusted Wi-Fi network, open New Wi-Fi and choose Pair using USB. Keep the cable connected until OpenPelo confirms the Wi-Fi connection. You may need to repeat this after a restart."
         }
     ]
 }

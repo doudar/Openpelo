@@ -10,6 +10,7 @@ import '../widgets/app_list_widget.dart';
 import '../widgets/file_manager_dialog.dart';
 import '../widgets/usb_help_dialog.dart';
 import '../widgets/installed_app_manager_dialog.dart';
+import '../widgets/peloton_restore_dialog.dart';
 import '../widgets/peloton_uninstaller_dialog.dart';
 import '../widgets/recessed_pane.dart';
 import '../widgets/reinstall_confirm_dialog.dart';
@@ -160,6 +161,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     builder: (_) => const PelotonUninstallerDialog(),
                   );
                 }
+              } else if (value == 'restore_peloton') {
+                final device = provider.selectedDevice;
+                if (device != null) {
+                  showDialog(
+                    context: context,
+                    barrierDismissible: false,
+                    builder: (_) => PelotonRestoreDialog(
+                      provider: provider,
+                      device: device,
+                    ),
+                  );
+                }
               } else if (value == 'installed_apps') {
                 if (provider.selectedDevice == null) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -247,6 +260,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 const PopupMenuItem(
                   value: 'uninstall',
                   child: Text('Uninstall Peloton Apps'),
+                ),
+                PopupMenuItem(
+                  value: 'restore_peloton',
+                  enabled:
+                      provider.selectedDevice?.isPeloton == true &&
+                      !provider.isBusy,
+                  child: const Text('Restore Peloton'),
                 ),
                 const PopupMenuItem(
                   value: 'dev_options',
@@ -576,14 +596,17 @@ class _DeviceRail extends StatelessWidget {
                   icon: const Icon(Icons.usb, size: 18),
                   label: const Text('Connect USB'),
                 ),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const WirelessConnectScreen(),
+              Tooltip(
+                message: 'Connect a device over Wi-Fi',
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const WirelessConnectScreen(),
+                    ),
                   ),
+                  icon: const Icon(Icons.wifi_outlined, size: 18),
+                  label: const Text('New Wi-Fi'),
                 ),
-                icon: const Icon(Icons.wifi_outlined, size: 18),
-                label: const Text('Wi-Fi ADB'),
               ),
             ],
           ),
@@ -1327,7 +1350,7 @@ void _showDeveloperOptionsDialog(BuildContext context, AppProvider provider) {
               subtitle: Text(
                 supportsPairing
                     ? 'Adds the quick settings tile and requests wireless debugging on Android 11 or later.'
-                    : 'For Android 10 or earlier, use Wi-Fi ADB → Pair using USB.',
+                    : 'For Android 10 or earlier, use New Wi-Fi → Pair using USB.',
               ),
               controlAffinity: ListTileControlAffinity.leading,
               dense: true,

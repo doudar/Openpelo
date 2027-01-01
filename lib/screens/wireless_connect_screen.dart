@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../models/device_model.dart';
+import '../models/wireless_device.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/guide_dialog.dart';
+import '../widgets/wireless_connection_dialog.dart';
 
 class WirelessConnectScreen extends StatefulWidget {
   const WirelessConnectScreen({super.key});
@@ -12,147 +18,287 @@ class WirelessConnectScreen extends StatefulWidget {
 }
 
 class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
-  List<Map<String, String>> steps = [];
-  bool _showForm = false;
-  String? _connectionResult;
+  List<Map<String, String>> _services = [];
+  List<Map<String, String>> _legacy = [];
+  final _recentTls = <String, ({String port, String name, DateTime seen})>{};
+  final _usedPairingPorts = <String, String>{};
+  late final Timer _refresh;
+  Future<void>? _pendingScan;
+  bool _initialScan = true;
+  bool _explicitScanRequested = false;
+  String? _connecting;
+  String? _message;
+  String? _approvalIp;
+  ({String ip, String? triedPort})? _waitingFor;
 
-  final TextEditingController _ipController = TextEditingController();
-  final TextEditingController _pairPortController = TextEditingController();
-  final TextEditingController _codeController = TextEditingController();
-  final TextEditingController _connectPortController = TextEditingController();
+  bool get _scanning => _initialScan || _explicitScanRequested;
 
   @override
   void initState() {
     super.initState();
-    _loadSteps();
-  }
-
-  void _loadSteps() async {
-    final provider = Provider.of<AppProvider>(context, listen: false);
-    final loaded = await provider.loadGuide('wireless_adb_steps.json');
-    if (!mounted) return;
-    setState(() {
-      steps = loaded;
+    _scan();
+    _refresh = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (ModalRoute.of(context)?.isCurrent == true &&
+          !context.read<AppProvider>().isBusy &&
+          _connecting == null) {
+        _scan();
+      }
     });
   }
 
   @override
   void dispose() {
-    _ipController.dispose();
-    _pairPortController.dispose();
-    _codeController.dispose();
-    _connectPortController.dispose();
+    _refresh.cancel();
     super.dispose();
   }
 
-  void _startScan() async {
-    final provider = Provider.of<AppProvider>(context, listen: false);
-    final results = await provider.scanForWirelessDevices();
-    if (results.isNotEmpty && mounted) {
-      _showDeviceSelectionDialog(results);
+  // Background refreshes use advertisements only. An explicit scan can
+  // additionally find USB-enabled devices that don't advertise port 5555.
+  Future<void> _scan({bool explicit = false}) {
+    if (explicit) {
+      setState(() {
+        _explicitScanRequested = true;
+        _message = null;
+        _approvalIp = null;
+      });
+    }
+    return _pendingScan ??= _runScans().whenComplete(() {
+      _pendingScan = null;
+      if (!mounted) return;
+      setState(() {
+        _initialScan = false;
+        _explicitScanRequested = false;
+      });
+      _resumePairing();
+    });
+  }
+
+  // If Android took longer to publish its service, finish the user's
+  // connection on a later refresh without asking them to tap again.
+  void _resumePairing() {
+    final waiting = _waitingFor;
+    if (waiting == null ||
+        _connecting != null ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final provider = context.read<AppProvider>();
+    if (provider.isBusy) return;
+    final match = _tiles(provider).where((d) => d.ip == waiting.ip).firstOrNull;
+    if (match?.connected != null) {
+      _waitingFor = null;
+      _message = null;
+    } else if (match?.tlsPort case final port?) {
+      if (port == _usedPairingPorts[waiting.ip] || port == waiting.triedPort) {
+        return;
+      }
+      _waitingFor = null;
+      unawaited(_reconnect(waiting.ip, port));
     }
   }
 
-  void _showDeviceSelectionDialog(List<Map<String, String>> devices) {
-    final colorScheme = Theme.of(context).colorScheme;
-    // Group devices by IP so we can merge pairing + connect ports
-    final Map<String, Map<String, String>> grouped = {};
-    for (final d in devices) {
-      final ip = d['ip'] ?? '';
-      if (ip.isEmpty) continue;
+  Future<void> _runScans() async {
+    if (!_explicitScanRequested) await _readServices();
+    // A tap during background discovery requests one full scan after it.
+    if (mounted && _explicitScanRequested) {
+      await _readServices(explicit: true);
+    }
+  }
 
-      grouped.putIfAbsent(ip, () => {'ip': ip, 'name': d['name'] ?? 'Unknown'});
-
-      final type = (d['type'] ?? '').toLowerCase();
-      if (type.contains('pairing')) {
-        grouped[ip]!['pairPort'] = d['port'] ?? '';
-        // Prefer the name from the pairing entry (usually the most descriptive)
-        grouped[ip]!['name'] = d['name'] ?? grouped[ip]!['name'] ?? 'Unknown';
-      } else {
-        // Connect port (_adb-tls-connect, _adb, or generic scan result)
-        grouped[ip]!['connectPort'] = d['port'] ?? '';
-        // Keep the name if we don't have one yet
-        if (grouped[ip]!['name'] == 'Unknown') {
-          grouped[ip]!['name'] = d['name'] ?? 'Unknown';
-        }
+  Future<void> _readServices({bool explicit = false}) async {
+    final provider = context.read<AppProvider>();
+    try {
+      final services = explicit
+          ? await provider.scanForWirelessDevices()
+          : await provider.discoverWirelessServices();
+      if (!mounted) return;
+      _services = services.where((s) => s.containsKey('type')).toList();
+      _rememberServices();
+      if (explicit) {
+        _legacy = services.where((s) => !s.containsKey('type')).toList();
+      }
+    } catch (_) {
+      if (mounted && (explicit || !_explicitScanRequested)) {
+        _message =
+            'Couldn’t scan this network. Try again or enter the details manually.';
       }
     }
+  }
 
-    // Build display list
-    final groupedDevices = grouped.values.toList();
+  // Some tablets stop advertising their connection port while showing the
+  // PIN. Keep a recent, unambiguous TLS endpoint just for that handoff.
+  void _rememberServices() {
+    final now = DateTime.now();
+    _recentTls.removeWhere(
+      (_, entry) => now.difference(entry.seen) > const Duration(minutes: 2),
+    );
+    for (final d in WirelessDevice.fromServices(_services)) {
+      if (d.tlsPort case final port?) {
+        _recentTls[d.ip] = (port: port, name: d.title, seen: now);
+      } else if (d.hasConnectionService || _recentTls[d.ip]?.name != d.title) {
+        _recentTls.remove(d.ip);
+      }
+    }
+    // The pop-up can linger in mDNS briefly after its PIN has been used.
+    final lingering = <String>{};
+    _services.removeWhere((s) {
+      final ip = s['ip'];
+      if (ip == null ||
+          !_usedPairingPorts.containsKey(ip) ||
+          _usedPairingPorts[ip] != s['port'] ||
+          s['type']?.split('.').first != '_adb-tls-pairing') {
+        return false;
+      }
+      lingering.add(ip);
+      return true;
+    });
+    _usedPairingPorts.removeWhere((ip, _) => !lingering.contains(ip));
+  }
 
-    showDialog(
+  Future<void> _showGuide() async {
+    final steps = await context.read<AppProvider>().loadGuide(
+      'wireless_adb_steps.json',
+    );
+    if (!mounted) return;
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text("Select Discovered Device"),
-        children: groupedDevices.map((d) {
-          final ip = d['ip'] ?? '';
-          final name = d['name'] ?? 'Unknown';
-          final pairPort = d['pairPort'];
-          final connectPort = d['connectPort'];
-
-          return SimpleDialogOption(
-            onPressed: () {
-              _ipController.text = ip;
-              _codeController.clear();
-              _pairPortController.text = pairPort ?? '';
-              _connectPortController.text = connectPort ?? '';
-              Navigator.pop(ctx);
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    ip,
-                    style: TextStyle(color: colorScheme.onSurfaceVariant),
-                  ),
-                  if (pairPort != null)
-                    Text(
-                      'Pair port: $pairPort',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  if (connectPort != null)
-                    Text(
-                      'Connect port: $connectPort',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          );
-        }).toList(),
-      ),
+      builder: (_) => GuideDialog(title: 'Wi-Fi setup', steps: steps),
     );
   }
 
-  void _connect() async {
-    final provider = Provider.of<AppProvider>(context, listen: false);
-    setState(() => _connectionResult = null);
-    final message = await provider.connectWireless(
-      _ipController.text.trim(),
-      _pairPortController.text.trim(),
-      _codeController.text.trim(),
-      _connectPortController.text.trim(),
-      onPaired: () {
-        if (!mounted) return;
-        _pairPortController.clear();
-        _codeController.clear();
-      },
+  Future<void> _choose([WirelessDevice? device]) async {
+    final provider = context.read<AppProvider>();
+    if (_approvalIp != null) setState(() => _approvalIp = null);
+    if (device?.connected case final connected?) {
+      provider.selectDevice(connected);
+      Navigator.pop(context);
+      return;
+    }
+
+    if (device != null &&
+        !device.offersPairing &&
+        (device.pairedOnly ||
+            device.rememberedOnly ||
+            device.connectionPort != null)) {
+      await _reconnect(device.ip, device.connectionPort);
+      return;
+    }
+    final manual = device?.pairingPort == null;
+    final details = await showDialog<WirelessDetails>(
+      context: context,
+      builder: (_) => WirelessConnectionDialog(
+        manual: manual,
+        ip: device?.ip ?? '',
+        deviceName: device?.title,
+        pairingPort: device?.pairingPort ?? '',
+        connectionPort: device?.connectionPort ?? '',
+      ),
     );
-    if (mounted) setState(() => _connectionResult = message);
+    if (!mounted || details == null) return;
+    await _connect(details, manual: manual);
+  }
+
+  Future<void> _reconnect(String ip, String? port) => _connect((
+    ip: ip,
+    pairingPort: '',
+    code: '',
+    connectionPort: port ?? '',
+  ), manual: false);
+
+  Future<String> _connectPaired(AppProvider provider, String ip) async {
+    final pairingPort = _usedPairingPorts[ip];
+    // Wait for a scan that may have started before the PIN was accepted.
+    await _pendingScan;
+    String? port;
+    for (final delay in [0, 500, 1000]) {
+      if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
+      if (!mounted) return '';
+      await _scan();
+      if (!mounted) return '';
+      final match = _tiles(provider).where((d) => d.ip == ip).firstOrNull;
+      if (match?.connected != null) return 'Connected to $ip.';
+      if (match != null && match.hasConnectionService) {
+        port = match.connectionPort;
+        if (port != null) break;
+      }
+    }
+    port ??= _recentTls.remove(ip)?.port;
+    if (port != null && port != pairingPort && !provider.isBusy) {
+      return _tryPairedPort(provider, ip, port);
+    }
+    _waitingFor = (ip: ip, triedPort: null);
+    return 'Paired with $ip. Leave Wireless debugging on. '
+        'OpenPelo will connect when the tablet appears.';
+  }
+
+  Future<String> _tryPairedPort(
+    AppProvider provider,
+    String ip,
+    String port,
+  ) async {
+    final result = await provider.connectWireless(ip, '', '', port);
+    if (provider.pairedWirelessAddresses.contains(ip) &&
+        result.startsWith('Wireless connection failed') &&
+        !result.endsWith(AppProvider.wirelessApprovalHelp)) {
+      _waitingFor = (ip: ip, triedPort: port);
+    }
+    return result;
+  }
+
+  Future<void> _connect(WirelessDetails details, {required bool manual}) async {
+    final provider = context.read<AppProvider>();
+    final ip = details.ip;
+    setState(() {
+      _connecting = ip;
+      _message = null;
+      _waitingFor = null;
+    });
+    try {
+      String message;
+      if (!manual && details.code.isEmpty) {
+        if (details.connectionPort.isNotEmpty) {
+          message = await _tryPairedPort(provider, ip, details.connectionPort);
+        } else if (provider.rememberedWirelessAddresses.contains(ip)) {
+          message = await provider.retryRememberedWireless(ip);
+        } else {
+          message = await _connectPaired(provider, ip);
+        }
+      } else {
+        var paired = false;
+        message = await provider.connectWireless(
+          ip,
+          details.pairingPort,
+          details.code,
+          // After PIN entry rediscover the port, which may have changed.
+          manual ? details.connectionPort : '',
+          onPaired: () {
+            paired = true;
+            _usedPairingPorts[ip] = details.pairingPort;
+          },
+        );
+        if (!mounted) return;
+        if (paired && !manual) {
+          message = await _connectPaired(provider, ip);
+        } else if (paired && details.connectionPort.isEmpty) {
+          message =
+              'Paired with $ip. Tap its tile to connect automatically. '
+              'If you use Enter manually, use the port from the main Wireless debugging screen. '
+              'Leave both pairing fields blank.';
+        }
+      }
+      if (!mounted) return;
+      // Only the attempted device can prompt for approval. Watch its live
+      // status so the notice disappears when the user approves on the tablet.
+      final showingApproval =
+          message.endsWith(AppProvider.wirelessApprovalHelp) &&
+          _tiles(provider).any((d) => d.ip == ip && d.unauthorized);
+      _approvalIp = showingApproval ? ip : null;
+      _message = message.startsWith('Connected to ') || showingApproval
+          ? null
+          : message;
+    } finally {
+      if (mounted) setState(() => _connecting = null);
+    }
   }
 
   void _showPairViaUsbDialog() {
@@ -304,319 +450,340 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
     }
   }
 
+  List<WirelessDevice> _tiles(AppProvider provider) =>
+      WirelessDevice.fromServices(
+        [..._services, ..._legacy],
+        pairedAddresses: provider.pairedWirelessAddresses,
+        rememberedAddresses: provider.rememberedWirelessAddresses,
+        verifiedAddressFor: provider.verifiedWirelessAddressFor,
+        connected: [
+          ...provider.devices,
+          ...provider.unavailableWirelessDevices,
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
-    if (steps.isEmpty) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-
+    final provider = context.watch<AppProvider>();
+    final busy =
+        provider.isBusy || _connecting != null || _explicitScanRequested;
+    final devices = _tiles(provider);
+    final approval = devices
+        .where((device) => device.ip == _approvalIp && device.unauthorized)
+        .firstOrNull;
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text("Wireless Connection"),
-        leading: _showForm
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => setState(() => _showForm = false),
-              )
-            : null, // Default back button
+        title: const Text('Wireless Connection'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            style: TextButton.styleFrom(
+              foregroundColor: theme.colorScheme.onPrimary,
+            ),
+            child: const Text('Done'),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
-      body: _showForm ? _buildConnectionForm() : _buildGuideView(),
-    );
-  }
-
-  Widget _buildGuideView() {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 980),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Connect without a pairing code',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'On Android 10 or earlier, or if Wireless debugging is missing, start with USB. Join the same trusted Wi-Fi network on both devices and approve USB debugging on the tablet.',
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: context.watch<AppProvider>().isBusy
-                      ? null
-                      : _showPairViaUsbDialog,
-                  icon: const Icon(Icons.usb),
-                  label: const Text('Pair using USB'),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Pair with a code on Android 11 or later',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 20),
-                ...steps.asMap().entries.map((entry) {
-                  final index = entry.key;
-                  final step = entry.value;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 16.0),
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: colorScheme.primaryContainer,
-                        foregroundColor: colorScheme.onPrimaryContainer,
-                        child: Text("${index + 1}"),
-                      ),
-                      title: Text(
-                        step['title'] ?? '',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      subtitle: Text(step['description'] ?? ''),
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () => setState(() => _showForm = true),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.all(16),
-                backgroundColor: colorScheme.primary,
-                foregroundColor: colorScheme.onPrimary,
-              ),
-              child: const Text(
-                "I'm Ready - Connect Device",
-                style: TextStyle(fontSize: 16),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildConnectionForm() {
-    final colorScheme = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            "Enter Connection Details",
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            "For a new pairing, use Wireless debugging on the tablet. To reconnect after USB setup, enter the tablet’s IP address and connection port 5555. Leave both pairing fields blank.",
-          ),
-          const SizedBox(height: 20),
-
-          Consumer<AppProvider>(
-            builder: (context, provider, _) => Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: provider.isBusy ? null : _startScan,
-                    icon: const Icon(Icons.search),
-                    label: const Text("Scan for Devices"),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: colorScheme.secondaryContainer,
-                      foregroundColor: colorScheme.onSecondaryContainer,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: provider.isBusy ? null : _showPairViaUsbDialog,
-                    icon: const Icon(Icons.usb),
-                    label: const Text("Pair using USB"),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: colorScheme.tertiaryContainer,
-                      foregroundColor: colorScheme.onTertiaryContainer,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 15),
-
-          TextField(
-            controller: _ipController,
-            decoration: const InputDecoration(
-              labelText: "IP Address",
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _pairPortController,
-            decoration: const InputDecoration(
-              labelText: "Pairing Port (from pairing dialog)",
-              border: OutlineInputBorder(),
-              helperText: "Required only for initial pairing",
-            ),
-            keyboardType: TextInputType.number,
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _codeController,
-            decoration: const InputDecoration(
-              labelText: "Pairing Code",
-              border: OutlineInputBorder(),
-              helperText: "6-digit code from pairing dialog",
-            ),
-            keyboardType: TextInputType.number,
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _connectPortController,
-            decoration: const InputDecoration(
-              labelText: "Connection Port (from main wireless settings)",
-              border: OutlineInputBorder(),
-              helperText:
-                  "Leave blank to pair first, then enter the connection port.",
-            ),
-            keyboardType: TextInputType.number,
-          ),
-
-          const SizedBox(height: 30),
-          Consumer<AppProvider>(
-            builder: (context, provider, child) {
-              return ElevatedButton.icon(
-                onPressed: provider.isBusy ? null : _connect,
-                icon: provider.isBusy
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.wifi),
-                label: const Text("Connect"),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.all(16),
-                  backgroundColor: AppColors.success,
-                  foregroundColor: Colors.white,
-                ),
-              );
-            },
-          ),
-
-          const SizedBox(height: 20),
-          const Divider(),
-          const Text("Status", style: TextStyle(fontWeight: FontWeight.bold)),
-          if (_connectionResult != null) Text(_connectionResult!),
-          const SizedBox(height: 10),
-          Consumer<AppProvider>(
-            builder: (context, provider, _) {
-              final hasConnected = provider.devices.isNotEmpty;
-
-              // Group devices by name to combine USB + WiFi entries for the same physical device
-              final Map<String, List<String>> grouped = {};
-              for (final device in provider.devices) {
-                final name = device.name ?? device.serial;
-                grouped.putIfAbsent(name, () => []);
-                if (device.transport == 'wifi' && device.ip != null) {
-                  grouped[name]!.add(
-                    'WiFi (${device.ip}${device.port != null ? ':${device.port}' : ''})',
-                  );
-                } else {
-                  grouped[name]!.add('USB');
-                }
-              }
-              final uniqueCount = grouped.length;
-
-              return Column(
-                children: [
-                  if (!hasConnected && _connectionResult == null)
-                    Text(
-                      provider.statusMessage,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: colorScheme.onSurface),
-                    ),
-                  if (hasConnected) ...[
-                    Text(
-                      '$uniqueCount device${uniqueCount != 1 ? 's' : ''} connected:',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    ...grouped.entries.map(
-                      (entry) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2.0),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(
-                              Icons.check_circle,
-                              color: AppColors.success,
-                              size: 18,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                '${entry.key} • ${entry.value.join(', ')}',
-                                style: const TextStyle(
-                                  color: AppColors.success,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 16.0),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () {
-                                // Clear form for another connection
-                                _ipController.clear();
-                                _pairPortController.clear();
-                                _codeController.clear();
-                                _connectPortController.clear();
-                              },
-                              icon: const Icon(Icons.add),
-                              label: const Text("Connect Another"),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.all(14),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              onPressed: () => Navigator.pop(context),
-                              icon: const Icon(Icons.check),
-                              label: const Text("Done"),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.success,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.all(14),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('Wi-Fi devices', style: theme.textTheme.headlineSmall),
+                    OutlinedButton.icon(
+                      onPressed: busy || _scanning
+                          ? null
+                          : () => _scan(explicit: true),
+                      icon: _scanning
+                          ? const SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh, size: 18),
+                      label: Text(_scanning ? 'Scanning…' : 'Scan again'),
                     ),
                   ],
-                ],
-              );
-            },
+                ),
+                const SizedBox(height: 10),
+                if (_connecting != null || _message != null)
+                  _ConnectionStatus(connecting: _connecting, message: _message)
+                else if (approval != null)
+                  _ApprovalNotice(address: approval.ip)
+                else
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 20),
+                    child: Text(
+                      'On the tablet, open Wireless debugging → Pair device with pairing code. '
+                      'Keep the PIN visible and tap the matching “Ready to pair” tile.',
+                    ),
+                  ),
+                if (devices.isEmpty && !_scanning)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 16),
+                    child: Text(
+                      'No devices found yet. Check that both devices are on the same Wi-Fi network.',
+                    ),
+                  ),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.maxWidth;
+                    final columns = width >= 900 ? 3 : (width >= 590 ? 2 : 1);
+                    final tileWidth = (width - 12 * (columns - 1)) / columns;
+                    return Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        for (final device in [...devices, null])
+                          SizedBox(
+                            width: tileWidth,
+                            child: _DeviceTile(
+                              device: device,
+                              waiting:
+                                  device != null &&
+                                  device.ip == _waitingFor?.ip,
+                              onTap: busy ? null : () => _choose(device),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                const Divider(height: 40),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: busy ? null : _showPairViaUsbDialog,
+                      icon: const Icon(Icons.usb, size: 18),
+                      label: const Text('Pair using USB'),
+                    ),
+                    TextButton.icon(
+                      onPressed: _showGuide,
+                      icon: const Icon(Icons.help_outline, size: 18),
+                      label: const Text('Setup guide'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'For Android 10 or earlier, or if Wireless debugging is missing, start with USB.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DeviceTile extends StatelessWidget {
+  const _DeviceTile({
+    required this.device,
+    required this.waiting,
+    required this.onTap,
+  });
+
+  final WirelessDevice? device;
+  final bool waiting;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final manual = device == null;
+    final connected = device?.connected != null;
+    final (background, border, ink) = manual
+        ? (Colors.white, theme.colorScheme.outline, theme.colorScheme.secondary)
+        : connected
+        ? (
+            const Color(0xffe2f5ec),
+            const Color(0xff8bc9ab),
+            const Color(0xff11643f),
+          )
+        : (
+            const Color(0xffe5f1ff),
+            const Color(0xff94bff2),
+            const Color(0xff15589b),
+          );
+    final (status, icon) = switch (device) {
+      null => ('Manual setup', Icons.add),
+      WirelessDevice(connected: != null) => (
+        'Connected',
+        Icons.check_circle_outline,
+      ),
+      WirelessDevice(pairedOnly: true) => ('Paired', Icons.link),
+      WirelessDevice(rememberedOnly: true) => ('Saved', Icons.history),
+      WirelessDevice(offersPairing: true) => (
+        'Ready to pair',
+        Icons.pin_outlined,
+      ),
+      WirelessDevice(unauthorized: true) => (
+        'Unauthorized',
+        Icons.lock_outline,
+      ),
+      WirelessDevice(offline: true) => ('Offline', Icons.wifi_off),
+      _ => ('Available', Icons.wifi),
+    };
+    return Material(
+      color: background,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: border),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 20, color: ink),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      status,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: ink,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, color: ink, size: 20),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text(
+                device?.pairedOnly == true || device?.rememberedOnly == true
+                    ? (waiting ? 'Looking for tablet…' : 'Tap to reconnect')
+                    : device?.title ?? 'Enter manually',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                manual
+                    ? 'Use an IP address and ports'
+                    : device!.ip.isEmpty
+                    ? 'Wi-Fi'
+                    : device!.ip,
+                style: theme.textTheme.bodyMedium?.copyWith(color: ink),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ApprovalNotice extends StatelessWidget {
+  const _ApprovalNotice({required this.address});
+
+  final String address;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.tertiaryContainer,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.lock_outline,
+              color: theme.colorScheme.onTertiaryContainer,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Approval needed on $address',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(AppProvider.wirelessApprovalHelp),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ConnectionStatus extends StatelessWidget {
+  const _ConnectionStatus({required this.connecting, required this.message});
+
+  final String? connecting;
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final failed = message?.startsWith('Wireless connection failed') == true;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: failed ? colors.errorContainer : colors.secondaryContainer,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            if (connecting != null)
+              const SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Icon(
+                failed ? Icons.error_outline : Icons.info_outline,
+                color: failed ? colors.error : colors.secondary,
+              ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                connecting == null ? message! : 'Connecting to $connecting…',
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
