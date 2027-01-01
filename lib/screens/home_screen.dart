@@ -7,6 +7,7 @@ import '../providers/app_provider.dart';
 import '../services/android_mirror_shortcut.dart';
 import '../services/sunshine_install.dart';
 import '../widgets/android_mirror_dialog.dart';
+import '../widgets/local_install_progress.dart';
 import '../widgets/log_panel.dart';
 import '../widgets/mcp_server_dialog.dart';
 import '../widgets/app_list_widget.dart';
@@ -883,6 +884,15 @@ class _CatalogAndLog extends StatelessWidget {
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
+                    ValueListenableBuilder(
+                      valueListenable: provider.localApkInstall,
+                      builder: (context, install, child) => install == null
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              padding: const EdgeInsets.only(top: 8, bottom: 4),
+                              child: LocalInstallProgress(install: install),
+                            ),
+                    ),
                   ],
                 ),
               ),
