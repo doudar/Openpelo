@@ -15,6 +15,7 @@ import '../services/screen_input.dart';
 import '../services/screen_stream_controller.dart';
 import '../services/scrcpy_protocol.dart';
 import 'draggable_dialog.dart';
+import 'protected_video_hint.dart';
 import 'screenshot_mirror_dialog.dart';
 
 class ScreenMirrorDialog extends StatefulWidget {
@@ -547,6 +548,7 @@ class _ScreenMirrorDialogState extends State<ScreenMirrorDialog>
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+              const ProtectedVideoHint(),
             ],
           ),
         ),
