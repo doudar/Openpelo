@@ -30,6 +30,7 @@ internal class AndroidAdb(private val activity: Activity) : MethodChannel.Method
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val usb = activity.getSystemService(UsbManager::class.java)
     private val sessions = ConcurrentHashMap<String, Kadb>()
+    private val mirrors = ConcurrentHashMap<String, AndroidMirror>()
     private val pairing = ConcurrentHashMap<String, Deferred<Unit>>()
     private val deadlines = Executors.newSingleThreadScheduledExecutor()
     private var multicast: WifiManager.MulticastLock? = null
@@ -54,6 +55,13 @@ internal class AndroidAdb(private val activity: Activity) : MethodChannel.Method
                     "screenshot" -> withContext(Dispatchers.IO) {
                         val client = sessions[call.arguments as String] ?: error("Device disconnected")
                         client.open("exec:screencap -p").use { it.source.readByteArray() }
+                    }
+                    "startMirror" -> withContext(Dispatchers.IO) { startMirror(call) }
+                    "stopMirror" -> withContext(Dispatchers.IO) {
+                        val serial = requireNotNull(call.argument<String>("serial"))
+                        val scid = requireNotNull(call.argument<String>("scid"))
+                        mirrors[serial]?.takeIf { it.scid == scid }?.close()
+                        null
                     }
                     "multicast" -> {
                         if (call.arguments == true && multicast == null) {
@@ -124,13 +132,40 @@ internal class AndroidAdb(private val activity: Activity) : MethodChannel.Method
         try {
             check(client.shell("echo openpelo").output.trim() == "openpelo")
             check(timeout.cancel(false) && scope.isActive) { "Connection timed out" }
-            sessions.put(serial, client)?.close()
+            sessions.put(serial, client)?.let { closeSession(serial, it) }
         } catch (e: Exception) {
             client.close()
             throw IllegalStateException("Could not authorize $serial. Check the connection and accept the debugging prompt on the target.", e)
         } finally {
             timeout.cancel(false)
         }
+    }
+
+    private suspend fun startMirror(call: MethodCall): Int {
+        val serial = requireNotNull(call.argument<String>("serial"))
+        val client = sessions[serial] ?: error("Device disconnected")
+        val mirror = AndroidMirror(
+            client,
+            requireNotNull(call.argument<String>("scid")),
+            requireNotNull(call.argument<String>("token")),
+        ) { mirrors.remove(serial, it) }
+        try {
+            check(mirrors.putIfAbsent(serial, mirror) == null) { "Already mirroring this device" }
+            check(scope.isActive && sessions[serial] === client) { "Device disconnected" }
+            return mirror.start(
+                requireNotNull(call.argument<Int>("maxSize")),
+                requireNotNull(call.argument<Int>("maxFps")),
+                requireNotNull(call.argument<Int>("bitRate")),
+            )
+        } catch (e: Exception) {
+            mirror.close()
+            throw e
+        }
+    }
+
+    private fun closeSession(serial: String, client: Kadb) {
+        mirrors[serial]?.takeIf { it.client === client }?.close()
+        client.close()
     }
 
     private fun response(stdout: String = "", stderr: String = "", exitCode: Int = 0) =
@@ -141,9 +176,15 @@ internal class AndroidAdb(private val activity: Activity) : MethodChannel.Method
             when (args.first()) {
                 "devices" -> {
                     for ((serial, client) in sessions) {
-                        if (!client.connectionCheck() && sessions.remove(serial, client)) client.close()
+                        if (!client.connectionCheck() && sessions.remove(serial, client)) closeSession(serial, client)
                     }
                     return response("List of devices attached\n" + sessions.keys.sorted().joinToString("\n") { "$it\tdevice" })
+                }
+                "disconnect" -> {
+                    // A remembered address can now belong to another device.
+                    val endpoint = args[1]
+                    sessions.remove(endpoint)?.let { closeSession(endpoint, it) }
+                    return response()
                 }
                 "connect", "pair" -> {
                     val endpoint = args[1]
@@ -183,8 +224,13 @@ internal class AndroidAdb(private val activity: Activity) : MethodChannel.Method
     }
 
     private fun deviceCommand(args: List<String>, timeoutMs: Long?): Map<String, Any> {
-        val client = sessions[args[1]] ?: error("Device disconnected")
-        val timeout = timeoutMs?.let { deadlines.schedule({ client.close() }, it, TimeUnit.MILLISECONDS) }
+        val serial = args[1]
+        val client = sessions[serial] ?: error("Device disconnected")
+        val timeout = timeoutMs?.let {
+            deadlines.schedule({
+                if (sessions.remove(serial, client)) closeSession(serial, client)
+            }, it, TimeUnit.MILLISECONDS)
+        }
         try {
             return when (args[2]) {
                 "shell" -> {
@@ -233,8 +279,13 @@ internal class AndroidAdb(private val activity: Activity) : MethodChannel.Method
         scope.cancel()
         multicast?.release()
         multicast = null
-        sessions.values.forEach { it.close() }
-        sessions.clear()
+        // Kadb writes ADB close packets. Never do this on the activity thread.
+        deadlines.execute {
+            mirrors.values.forEach { it.close() }
+            mirrors.clear()
+            sessions.values.forEach { runCatching { it.close() } }
+            sessions.clear()
+        }
         deadlines.shutdown()
     }
 }

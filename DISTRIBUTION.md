@@ -37,8 +37,14 @@ steps are in [CONTRIBUTING.md](./CONTRIBUTING.md#macos-permissions-and-release-v
 
 ## Linux
 
+Build on Ubuntu 24.04 x86-64 to match CI. The Ubuntu 26.04 GitHub runner
+produces a launcher that requires x86-64-v3. Before packaging, use `readelf`
+from `binutils` to check the launcher and bundled libraries for declared
+CPU requirements above the x86-64 baseline.
+
 ```bash
 flutter build linux --release
+bash tool/check_linux_isa.sh build/linux/x64/release/bundle
 tar -czf OpenPelo-Linux.tar.gz -C build/linux/x64/release/bundle .
 ```
 

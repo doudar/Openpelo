@@ -18,7 +18,11 @@ class CatalogResolver {
       throw const FormatException('APK source must use HTTPS.');
     }
     if (uri.host == 'archive.mozilla.org' &&
-        uri.path.startsWith('/pub/fenix/releases/') &&
+        // Focus has no version feed of its own. Every stable release from 126
+        // to 162.0.2 exists for both. If one is ever missing, the catalog
+        // lists Focus as unavailable until the next release.
+        (uri.path.startsWith('/pub/fenix/releases/') ||
+            uri.path.startsWith('/pub/focus/releases/')) &&
         app.url.contains('{version}')) {
       final versions = await _lookup(
         Uri.https('product-details.mozilla.org', '/1.0/mobile_versions.json'),

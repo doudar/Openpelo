@@ -332,6 +332,8 @@ class AdbService {
     return args;
   }
 
+  /// ADB transports, including Wi-Fi endpoints awaiting authorization or
+  /// offline. Only rows with status 'device' can be used for commands.
   Future<List<DeviceModel>> getConnectedDevices() async {
     if (_usesDartClient) {
       if (_connectedIp != null) {
@@ -401,9 +403,6 @@ class AdbService {
         final serial = entry.$1;
         final status = entry.$2;
 
-        if (status != 'device') continue;
-        connectedSerials.add(serial);
-
         String transport = serial.contains('._adb-tls-connect._tcp')
             ? 'wifi'
             : 'usb';
@@ -416,6 +415,22 @@ class AdbService {
           ip = hostParts[0];
           port = hostParts.length > 1 ? hostParts[1] : null;
         }
+
+        if (status != 'device') {
+          if (transport == 'wifi') {
+            devices.add(
+              DeviceModel(
+                serial: serial,
+                status: status,
+                transport: transport,
+                ip: ip,
+                port: port,
+              ),
+            );
+          }
+          continue;
+        }
+        connectedSerials.add(serial);
 
         // Read all stable device capabilities in one shell command. A failed
         // metadata read does not hide an otherwise connected device or invent
@@ -1333,13 +1348,7 @@ class AdbService {
         serial,
         includeSystemApps: includeSystemApps,
       );
-      apps.sort((a, b) {
-        final labelCompare = a.label.toLowerCase().compareTo(
-          b.label.toLowerCase(),
-        );
-        if (labelCompare != 0) return labelCompare;
-        return a.packageName.compareTo(b.packageName);
-      });
+      apps.sort(InstalledAppModel.byLabel);
       return apps;
     } catch (e) {
       onLog("Failed to list installed apps: $e", 'error');
@@ -1406,11 +1415,61 @@ class AdbService {
           packageName: packageName,
           label: _labelFromPackageName(packageName),
           isSystemApp: isSystemApp,
+          sourcePath: pathMatch?.group(1),
         ),
       );
     }
 
     return apps;
+  }
+
+  /// Installed size in bytes by package, for apps stored in `/data/app`.
+  ///
+  /// This is the space the app itself takes: its APKs, native libraries and
+  /// compiled code. Android doesn't let the shell read an app's private data.
+  /// Apps in the system image are left out, since removing them frees nothing.
+  Future<Map<String, int>> getInstalledAppSizes(
+    String serial,
+    List<InstalledAppModel> apps,
+  ) async {
+    const suffix = '/base.apk';
+    final packages = {
+      for (final app in apps)
+        if (app.sourcePath case final path?
+            when path.startsWith('/data/app/') && path.endsWith(suffix))
+          path.substring(0, path.length - suffix.length): app.packageName,
+    };
+    final sizes = <String, int>{};
+    final folders = packages.keys.toList();
+    // Short batches stay well below the command-line limit on Windows.
+    for (var start = 0; start < folders.length; start += 40) {
+      final command =
+          'du -sk ${folders.skip(start).take(40).map(quoteShellArg).join(' ')}';
+      final String output;
+      if (_usesDartClient) {
+        if (_connectedIp == null) return {};
+        output = await Adb.sendSingleCommand(
+          command,
+          ip: _connectedIp!,
+          port: _connectedPort,
+        );
+      } else {
+        // du still reports the other folders when it can't read one of them.
+        final result = await runAdbCommand(
+          ['-s', serial, 'shell', command],
+          timeout: const Duration(seconds: 20),
+          allowFailure: true,
+          logOutput: false,
+        );
+        output = '${result.stdout}';
+      }
+      for (final line in const LineSplitter().convert(output)) {
+        final match = RegExp(r'^(\d+)\s+(/.+?)\s*$').firstMatch(line);
+        final package = packages[match?.group(2)];
+        if (package != null) sizes[package] = int.parse(match![1]!) * 1024;
+      }
+    }
+    return sizes;
   }
 
   bool _isUserAppPath(String sourcePath) {
@@ -1965,7 +2024,10 @@ class AdbService {
       return;
     }
 
-    final result = await runAdbCommand(['connect', '$ip:$port']);
+    final result = await runAdbCommand([
+      'connect',
+      '$ip:$port',
+    ], timeout: const Duration(seconds: 10));
     final output = '${result.stdout}\n${result.stderr}'.toLowerCase();
     if (!output
         .split('\n')
@@ -2043,46 +2105,12 @@ class AdbService {
     }
 
     try {
-      final result = await runAdbCommand(['mdns', 'services']);
-      final output = result.stdout.toString();
-      final lines = output.split('\n');
-      final List<Map<String, String>> services = [];
-
-      for (var line in lines) {
-        line = line.trim();
-        if (line.isEmpty ||
-            line.toLowerCase().startsWith('list of discovered')) {
-          continue;
-        }
-
-        final parts = line.split(RegExp(r'\s+'));
-        if (parts.length < 3) continue;
-
-        final instanceName = parts[0];
-        final serviceType = parts.length > 1
-            ? parts[1]
-            : ''; // e.g. _adb-tls-pairing._tcp.
-        final hostPart = parts.last; // ip:port
-
-        String? ip;
-        String? port;
-
-        if (hostPart.contains(':')) {
-          final split = hostPart.split(':');
-          ip = split[0];
-          port = split[1];
-        }
-
-        if (ip != null && port != null) {
-          services.add({
-            'name': instanceName,
-            'ip': ip,
-            'port': port,
-            'type': serviceType,
-          });
-        }
-      }
-      return services;
+      final result = await runAdbCommand(
+        ['mdns', 'services'],
+        timeout: const Duration(seconds: 5),
+        logOutput: false,
+      );
+      return parseAdbMdnsServices(result.stdout.toString());
     } catch (e) {
       onLog("MDNS scan failed: $e", 'error');
       return [];
@@ -2328,6 +2356,48 @@ class AdbService {
     return parseLsOutput(output, path);
   }
 
+  /// Files in shared storage of at least [minBytes], largest first.
+  Future<List<DeviceFileEntry>> findLargeFiles(
+    String serial, {
+    required int minBytes,
+  }) async {
+    // The trailing slash follows the /sdcard link. find can't open some app
+    // folders, so its exit code isn't a failure when it still lists files.
+    // find passes each path to stat directly, without another shell.
+    final command =
+        'find /sdcard/ -type f -size +${minBytes - 1}c '
+        "-exec stat -c '%s %y %n' '{}' +";
+    if (_usesDartClient) {
+      if (_connectedIp == null) throw Exception('Not connected.');
+      return parseLargeFiles(
+        await Adb.sendSingleCommand(
+          command,
+          ip: _connectedIp!,
+          port: _connectedPort,
+        ),
+      );
+    }
+    final result = await runAdbCommand(
+      ['-s', serial, 'shell', command],
+      timeout: const Duration(seconds: 60),
+      allowFailure: true,
+      logOutput: false,
+    );
+    final files = parseLargeFiles('${result.stdout}');
+    final error = '${result.stderr}'.trim();
+    final onlyDenied = const LineSplitter()
+        .convert(error)
+        .every((line) => line.toLowerCase().contains('permission denied'));
+    if (files.isEmpty && result.exitCode != 0 && !(onlyDenied && error != '')) {
+      throw Exception(
+        error.isEmpty
+            ? 'The device stopped responding.'
+            : error.split('\n').first,
+      );
+    }
+    return files;
+  }
+
   Future<void> pushFile(
     String serial,
     String localPath,
@@ -2504,6 +2574,34 @@ class AdbService {
 }
 
 enum _RenameEntryResult { renamed, destinationExists, failed }
+
+/// Match the trailing service type and IPv4 endpoint so an instance name
+/// containing spaces (including a collision suffix like " (2)") stays intact.
+List<Map<String, String>> parseAdbMdnsServices(String output) {
+  final services = <Map<String, String>>[];
+  final row = RegExp(
+    r'^(.+?)\s+(_adb(?:-tls-(?:pairing|connect))?\._tcp(?:\.local)?\.?)'
+    r'\s+([\d.]+):([1-9]\d{0,4})$',
+    caseSensitive: false,
+  );
+  for (final line in const LineSplitter().convert(output)) {
+    final match = row.firstMatch(line.trim());
+    if (match == null) continue;
+    final ip = match.group(3)!;
+    final port = match.group(4)!;
+    if (InternetAddress.tryParse(ip)?.rawAddress.join('.') != ip ||
+        int.parse(port) > 65535) {
+      continue;
+    }
+    services.add({
+      'name': match.group(1)!,
+      'ip': ip,
+      'port': port,
+      'type': match.group(2)!,
+    });
+  }
+  return services;
+}
 
 /// mDNS instance names can contain spaces, for example a collision suffix (2).
 (String, String)? parseAdbDeviceEntry(String line) {

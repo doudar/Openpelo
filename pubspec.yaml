@@ -1,7 +1,7 @@
 name: openpelo
 description: "Your Machine, Your Apps"
 publish_to: 'none'
-version: 1.0.98
+version: 1.0.107
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
@@ -59,11 +59,14 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   assets:
+    - images/Icon.png
     - assets/branding/buy_me_a_coffee.png
     - apps_config.json
     - usb_debug_steps.json
     - wireless_adb_steps.json
     - ADB/
     - assets/scrcpy/scrcpy-server-v3.3.4
+    - assets/stream-icons.apk
+    - assets/stream-icons/
     - THIRD_PARTY_NOTICES.md
     - assets/licenses/

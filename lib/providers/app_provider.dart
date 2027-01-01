@@ -14,13 +14,17 @@ import 'package:url_launcher/url_launcher.dart';
 import '../mcp/local_server.dart';
 import '../services/device_report.dart';
 import '../services/adb_service.dart';
+import '../services/peloton_restore.dart';
 import '../services/usb_diagnostics.dart';
 import '../services/wireless_connection_manager.dart';
 import '../services/config_service.dart';
 import '../services/catalog_service.dart';
+import '../services/catalog_app_names.dart';
 import '../services/apk_probe_transport.dart';
 import '../services/app_categories.dart' as categories;
 import '../services/scrcpy_service.dart';
+import '../services/moonlight_shortcuts.dart';
+import '../services/sunshine_install.dart';
 import '../services/device_file_parser.dart';
 import '../services/desktop_update.dart';
 import '../services/download_progress.dart';
@@ -101,7 +105,21 @@ class AppProvider with ChangeNotifier {
   List<LogEntry> logs = [];
   bool isExportingAdbActivity = false;
   List<DeviceModel> devices = [];
+  // These endpoints can be shown for troubleshooting, never selected.
+  List<DeviceModel> _unavailableWirelessDevices = const [];
+  List<DeviceModel> get unavailableWirelessDevices =>
+      _unavailableWirelessDevices;
+  // Pairing can finish before ADB has a transport or a service to display.
+  // Keep only the address for this session, never the PIN or a stale port.
+  final _pairedWirelessAddresses = <String>{};
+  Set<String> get pairedWirelessAddresses =>
+      Set.unmodifiable(_pairedWirelessAddresses);
+  Set<String> get rememberedWirelessAddresses =>
+      _wirelessConnections.rememberedAddresses;
+  String? verifiedWirelessAddressFor(DeviceModel device) =>
+      _wirelessConnections.verifiedAddressFor(device);
   Map<String, AppModel> availableApps = {};
+  Map<String, String> _catalogAppNames = {};
   String _selectedAppCategory = 'Recommended';
   AppStatusFilter _appStatusFilter = AppStatusFilter.all;
   AppStatusFilter get appStatusFilter => _appStatusFilter;
@@ -217,6 +235,112 @@ class AppProvider with ChangeNotifier {
   Future<DeviceReport> readDeviceReport(DeviceModel device) =>
       DeviceReportService(_adbService).read(device);
 
+  final _snapshotReads = <String, Future<PelotonState?>>{};
+  final _snapshotAttempts = <String>{};
+
+  // Stored under a hash so the preferences hold no readable serial number.
+  String? _snapshotKey(DeviceModel device) {
+    final identity = device.identityKey;
+    return !device.isPeloton || identity == null || device.transport == 'local'
+        ? null
+        : 'peloton_snapshot_${sha256.convert(utf8.encode(identity))}';
+  }
+
+  /// Saves the original Peloton setup once per tablet. An existing snapshot is
+  /// never replaced here, so later changes can't become the "original".
+  Future<PelotonState?> _ensurePelotonSnapshot(DeviceModel device) {
+    final key = _snapshotKey(device);
+    if (key == null) return Future.value();
+    _snapshotAttempts.add(key);
+    return _snapshotReads[key] ??= () async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final saved = PelotonState.decode(prefs.getString(key));
+        if (saved != null) return saved;
+        final state = await PelotonRestoreService(_adbService).read(device);
+        if (state == null || !await prefs.setString(key, state.encode())) {
+          return null;
+        }
+        _onLog('Saved a snapshot of the original Peloton setup.', 'info');
+        return state;
+      } catch (_) {
+        return null;
+      } finally {
+        _snapshotReads.remove(key);
+      }
+    }();
+  }
+
+  /// Quiet first-connection snapshot. Tried once per tablet and session, so a
+  /// tablet that can't be read isn't queried again by every heartbeat.
+  void _snapshotOnConnect() {
+    final device = selectedDevice;
+    if (device == null || isBusy || _disposed) return;
+    final key = _snapshotKey(device);
+    if (key == null || _snapshotAttempts.contains(key)) return;
+    unawaited(_ensurePelotonSnapshot(device));
+  }
+
+  Future<void> _snapshotBeforeChange(DeviceModel device) async {
+    if (_snapshotKey(device) == null) return;
+    if (await _ensurePelotonSnapshot(device) == null) {
+      _onLog('Could not save the original Peloton setup first.', 'error');
+    }
+  }
+
+  Future<PelotonRestorePlan?> readPelotonRestorePlan(DeviceModel device) async {
+    if (selectedDevice != device || isBusy) return null;
+    _setBusy(true);
+    try {
+      final snapshot = await _ensurePelotonSnapshot(device);
+      if (snapshot == null) return null;
+      final current = await PelotonRestoreService(_adbService).read(device);
+      if (current == null || selectedDevice != device) return null;
+      return PelotonRestorePlan(
+        snapshot,
+        planPelotonRestore(snapshot, current),
+      );
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<Map<String, bool>> restorePeloton(
+    DeviceModel device,
+    List<PelotonRestoreItem> items,
+  ) async {
+    if (selectedDevice != device || isBusy) return {};
+    _setBusy(true);
+    try {
+      return await PelotonRestoreService(_adbService).restore(
+        device,
+        items,
+        isTargetCurrent: () => !_disposed && selectedDevice == device,
+      );
+    } catch (e) {
+      _onLog('Restoring Peloton failed: $e', 'error');
+      return {};
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<bool> replacePelotonSnapshot(DeviceModel device) async {
+    final key = _snapshotKey(device);
+    if (selectedDevice != device || key == null || isBusy) return false;
+    _setBusy(true);
+    try {
+      final state = await PelotonRestoreService(_adbService).read(device);
+      if (state == null) return false;
+      final prefs = await SharedPreferences.getInstance();
+      return await prefs.setString(key, state.encode());
+    } catch (_) {
+      return false;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   Future<List<Map<String, String>>> discoverWirelessServices() =>
       _adbService.getMdnsServices();
 
@@ -257,6 +381,7 @@ class AppProvider with ChangeNotifier {
       }
     }
     _wirelessConnections.restore(prefs.getString('wireless_adb_addresses'));
+    if (!_disposed && rememberedWirelessAddresses.isNotEmpty) notifyListeners();
     await _adbService.init();
   }
 
@@ -615,20 +740,42 @@ class AppProvider with ChangeNotifier {
 
   // Return this scan's results before Wi-Fi deduplication. A skipped scan
   // cannot confirm a new connection from the previous device list.
-  Future<List<DeviceModel>> _checkDevices({bool silent = false}) async {
+  Future<List<DeviceModel>> _checkDevices({
+    bool silent = false,
+    String? retryAddress,
+  }) async {
     if (_isCheckingDevices || _disposed || usingLocalDevice) return const [];
     _isCheckingDevices = true;
     try {
       var detected = await _adbService.getConnectedDevices();
       if (_disposed || usingLocalDevice) return const [];
-      if (!isBusy && !isRecording && !_screenStreamActive) {
-        if (await _wirelessConnections.maintain(detected)) {
-          detected = await _adbService.getConnectedDevices();
-        }
+      var ready = detected.where((d) => d.status == 'device').toList();
+      var refresh = false;
+      if (retryAddress != null) {
+        await _wirelessConnections.retryAddress(retryAddress, ready);
+        // An unsuccessful retry may still have produced an approval prompt.
+        refresh = true;
+      } else if (!isBusy && !isRecording && !_screenStreamActive) {
+        refresh = await _wirelessConnections.maintain(ready);
+      }
+      if (refresh && !_disposed && !usingLocalDevice) {
+        detected = await _adbService.getConnectedDevices();
+        ready = detected.where((d) => d.status == 'device').toList();
       }
       if (_disposed || usingLocalDevice) return const [];
-      final newDevices = prioritizeDeviceConnections(detected);
-      if (!listEquals(newDevices, devices)) {
+      final unavailable = detected
+          .where((d) => d.transport == 'wifi' && d.status != 'device')
+          .toList(growable: false);
+      final unavailableChanged = !listEquals(
+        unavailable,
+        _unavailableWirelessDevices,
+      );
+      if (unavailableChanged) {
+        _unavailableWirelessDevices = List.unmodifiable(unavailable);
+      }
+      final newDevices = prioritizeDeviceConnections(ready);
+      final devicesChanged = !listEquals(newDevices, devices);
+      if (devicesChanged) {
         devices = newDevices;
 
         if (devices.isEmpty) {
@@ -684,9 +831,10 @@ class AppProvider with ChangeNotifier {
           if (!silent) _onLog(statusMessage, 'status');
           _loadApps();
         }
-        notifyListeners();
       }
+      if (devicesChanged || unavailableChanged) notifyListeners();
       unawaited(refreshDeviceResources());
+      _snapshotOnConnect();
       return detected;
     } finally {
       _isCheckingDevices = false;
@@ -712,6 +860,7 @@ class AppProvider with ChangeNotifier {
     notifyListeners();
     try {
       final sources = await _configService.loadApps();
+      _catalogAppNames = catalogAppNames(sources.values);
       final catalog = await _catalogService.refresh(
         target.transport == 'local' || _adbService.supportsSplitInstalls
             ? sources.values
@@ -725,6 +874,10 @@ class AppProvider with ChangeNotifier {
         return;
       }
       availableApps = catalog.forDevice(target);
+      // Checked entries can report a package that the catalog doesn't list.
+      _catalogAppNames = catalogAppNames(
+        {...sources, ...catalog.verifiedApps}.values,
+      );
       catalogUnavailable = catalog.unavailable;
       final hidden = catalog.verifiedApps.length - availableApps.length;
       catalogStatus =
@@ -1428,6 +1581,231 @@ class AppProvider with ChangeNotifier {
     return installedCount;
   }
 
+  bool _isCurrentStreamTarget(DeviceModel target) =>
+      !_disposed &&
+      !usingLocalDevice &&
+      target == selectedDevice &&
+      target.transport != 'local';
+
+  void _checkStreamTarget(DeviceModel target) {
+    if (!_isCurrentStreamTarget(target)) {
+      throw StateError('Reconnect and select the same Peloton to continue.');
+    }
+  }
+
+  Future<Set<String>> installedStreamIcons(DeviceModel target) async {
+    if (!_isCurrentStreamTarget(target) || target.status != 'device') {
+      return const {};
+    }
+    final games = await MoonlightShortcuts.readLauncherGames(
+      _adbService,
+      target.serial,
+    );
+    return _isCurrentStreamTarget(target) ? games : const {};
+  }
+
+  Future<SavedStreams?> savedStreams(
+    DeviceModel target,
+    Map<String, String> commands,
+  ) async {
+    if (isBusy ||
+        usingLocalDevice ||
+        target != selectedDevice ||
+        target.transport == 'local') {
+      return null;
+    }
+    final saved = await SavedStreams.find(
+      commands,
+      (uuid) => streamShortcuts(target, uuid),
+    );
+    if (_disposed || usingLocalDevice || target != selectedDevice) return null;
+    return saved;
+  }
+
+  Future<MoonlightShortcuts> streamShortcuts(DeviceModel target, String uuid) {
+    _checkStreamTarget(target);
+    return MoonlightShortcuts.read(_adbService, target.serial, uuid);
+  }
+
+  /// Ensures Moonlight is installed. A false return means it must be opened
+  /// by hand because Android rejected the launcher command.
+  Future<bool> prepareMoonlight(DeviceModel target) async {
+    _checkStreamTarget(target);
+    if (isBusy) throw StateError('Wait for the current device operation.');
+    _setBusy(true);
+    try {
+      const package = 'com.limelight';
+      final apps = await _adbService.catalogInstalledApps(target.serial);
+      _checkStreamTarget(target);
+      final installed = apps.where((a) => a.packageName == package).firstOrNull;
+      // Both 12.1 (314) and 12.2 accept the UUID and numeric app ID.
+      // Keep existing pairing data, including on an unrecognized build.
+      if (installed == null || (installed.versionCode ?? 314) < 314) {
+        final app = availableApps.values
+            .where(
+              (a) =>
+                  a.androidPackage == package &&
+                  a.recommendationId == 'moonlight',
+            )
+            .firstOrNull;
+        if (app == null) {
+          throw StateError(
+            isCheckingCatalog
+                ? 'Checking the app catalog. Try again when it finishes.'
+                : 'No verified Moonlight download for this tablet. Refresh the catalog and check compatibility.',
+          );
+        }
+        if (await _installCatalogApps(target, [app], (_) async => false) != 1) {
+          throw StateError(
+            'Could not install Moonlight. Check ADB activity for details.',
+          );
+        }
+        if (catalogDevice == target) await refreshInstalledApps();
+      }
+      _checkStreamTarget(target);
+      return await _adbService.launchPackage(target.serial, package);
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<void> installStreamIcons(
+    DeviceModel target,
+    String uuid,
+    Map<String, int> games,
+  ) async {
+    _checkStreamTarget(target);
+    if (isBusy) throw StateError('Wait for the current device operation.');
+    if (!RegExp(
+          r'^[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$',
+        ).hasMatch(uuid) ||
+        games.isEmpty ||
+        games.entries.any(
+          (e) =>
+              !SunshineInstall.games.contains(e.key) ||
+              e.value < 1 ||
+              e.value > 0x7fffffff,
+        )) {
+      throw const FormatException('Invalid computer or stream ID.');
+    }
+    const package = MoonlightShortcuts.package;
+    // Only allow fixed game names, a validated UUID and positive integers in
+    // the shell command. No paths, Web UI credentials or PINs go to Android.
+    final command = [
+      '-s',
+      target.serial,
+      'shell',
+      'am',
+      'broadcast',
+      '--include-stopped-packages',
+      '--user',
+      '0',
+      '-n',
+      '$package/.Configure',
+      '--es',
+      'UUID',
+      uuid,
+      for (final e in games.entries) ...['--ei', e.key, e.value.toString()],
+    ];
+    _setBusy(true);
+    try {
+      if (!await MoonlightShortcuts.hasCurrentHelper(
+        _adbService,
+        target.serial,
+      )) {
+        _checkStreamTarget(target);
+        await _installStreamHelper(target);
+      }
+      // Enabled aliases do not reveal their previous host. Rebinding the fixed
+      // components also repairs stale links without creating duplicate icons.
+      _checkStreamTarget(target);
+      final reply = await _adbService.runAdbCommand(
+        command,
+        timeout: const Duration(seconds: 15),
+        logOutput: false,
+      );
+      if (!reply.stdout.toString().contains('OPENPELO_CONFIGURED')) {
+        throw StateError(
+          'The tablet did not confirm the stream icons. Try again.',
+        );
+      }
+      _onLog(
+        'Configured Moonlight icons for ${games.keys.join(', ')}.',
+        'info',
+      );
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  /// All selected games already have Moonlight pins. Clearing app data alone
+  /// leaves Android's enabled launcher aliases behind, so remove only our
+  /// verified icon helper for the same user that owns those aliases.
+  Future<void> removeStreamIcons(DeviceModel target) async {
+    _checkStreamTarget(target);
+    if (isBusy) throw StateError('Wait for the current device operation.');
+    _setBusy(true);
+    try {
+      if (!await MoonlightShortcuts.hasCurrentHelper(
+        _adbService,
+        target.serial,
+      )) {
+        throw StateError(
+          'Could not verify OpenPelo Streams. Remove its icons manually on the tablet.',
+        );
+      }
+      _checkStreamTarget(target);
+      final result = await _adbService.uninstallPackageUser0(
+        target.serial,
+        MoonlightShortcuts.package,
+      );
+      if (result.trim() != 'Success') {
+        throw StateError('Could not remove the old stream icons. Try again.');
+      }
+      _onLog('Removed the OpenPelo Streams app drawer icons.', 'info');
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<void> _installStreamHelper(DeviceModel target) async {
+    final temp = await _localPackages.stagingDirectory();
+    try {
+      final data = await rootBundle.load('assets/stream-icons.apk');
+      final bytes = Uint8List.sublistView(data);
+      if (sha256.convert(bytes).toString() != MoonlightShortcuts.helperSha256) {
+        throw StateError(
+          'OpenPelo Streams failed verification. Reinstall OpenPelo on this computer.',
+        );
+      }
+      final file = await File(
+        p.join(temp.path, 'stream-icons.apk'),
+      ).writeAsBytes(bytes);
+      if (await _checkApkForDevice(
+            [file],
+            target,
+            expectedPackage: MoonlightShortcuts.package,
+          ) ==
+          null) {
+        throw StateError('Cannot verify OpenPelo Streams for this tablet.');
+      }
+      _checkStreamTarget(target);
+      final result = await _adbService.installApk(target.serial, file.path);
+      if (result.contains('INSTALL_FAILED_UPDATE_INCOMPATIBLE')) {
+        throw StateError(
+          'OpenPelo Streams has a different signature. Remove only OpenPelo Streams from the tablet, then try again.',
+        );
+      }
+      if (result != 'Success') {
+        throw StateError(
+          'Could not install OpenPelo Streams. Check ADB activity for details.',
+        );
+      }
+    } finally {
+      await temp.delete(recursive: true);
+    }
+  }
+
   Future<bool> installLocalApk(
     Future<bool> Function(String appName) onConfirmReinstall,
   ) async {
@@ -1569,6 +1947,7 @@ class AppProvider with ChangeNotifier {
     }
     // Keep the install target and the batch busy state through the plugin check.
     try {
+      await _snapshotBeforeChange(target);
       await _adbService.enableBuiltinNetflix(
         target.serial,
         isTargetCurrent: isCurrent,
@@ -1839,6 +2218,56 @@ class AppProvider with ChangeNotifier {
     }
   }
 
+  static bool _isWirelessTimeout(Object error) {
+    if (error is TimeoutException) return true;
+    if (error is! AdbCommandException ||
+        !const {'pair', 'connect'}.contains(error.args.firstOrNull)) {
+      return false;
+    }
+    final output = '${error.result.stderr}\n${error.result.stdout}'
+        .toLowerCase();
+    // Windows ADB can report only this protocol fault when the pairing
+    // socket times out. The server log contains the underlying Winsock error.
+    return output.contains(
+          "protocol fault (couldn't read status message): no error",
+        ) ||
+        output.contains('(10060)') ||
+        output.contains('timed out') ||
+        output.contains('connection timeout');
+  }
+
+  static const wirelessApprovalHelp =
+      'Unlock the device. If you recognize this computer, accept “Allow USB debugging?” '
+      'even over Wi-Fi. No prompt? Check USB debugging in Developer options, '
+      'then tap the tile to retry. If Developer options is hidden, open Setup guide '
+      'on the home screen.';
+
+  Future<String> retryRememberedWireless(String ip) async {
+    if (isBusy ||
+        usingLocalDevice ||
+        !rememberedWirelessAddresses.contains(ip)) {
+      return 'Wireless connection failed for $ip. Scan again and retry.';
+    }
+    _setBusy(true);
+    try {
+      final detected = await _checkDevices(silent: true, retryAddress: ip);
+      if (detected.any((d) => verifiedWirelessAddressFor(d) == ip)) {
+        return 'Connected to $ip.';
+      }
+      if (detected.any(
+        (d) =>
+            d.transport == 'wifi' && d.ip == ip && d.status == 'unauthorized',
+      )) {
+        return 'Wireless connection failed: $ip is unauthorized. $wirelessApprovalHelp';
+      }
+      return 'Wireless connection failed for $ip. Wake the tablet, check that '
+          'both devices are on the same Wi-Fi and turn on Wireless debugging. '
+          'Then tap the tile to retry.';
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   Future<String> connectWireless(
     String ip,
     String port,
@@ -1872,6 +2301,7 @@ class AppProvider with ChangeNotifier {
       if (code.isNotEmpty && port.isNotEmpty) {
         _onLog("Pairing with $ip:$port...", 'info');
         await _adbService.pairDevice(ip, port, code);
+        _pairedWirelessAddresses.add(ip);
         _onLog("Pairing succeeded.", 'info');
         onPaired?.call();
         if (connectionPort.isEmpty) {
@@ -1879,16 +2309,67 @@ class AppProvider with ChangeNotifier {
         }
       }
 
-      _onLog("Connecting to $ip:$connectionPort...", 'info');
-      await _adbService.connectWifi(ip, port: connectionPort);
-      _onLog("Connection command sent.", 'info');
+      final endpoint = '$ip:$connectionPort';
+      _onLog("Connecting to $endpoint...", 'info');
+      var authenticationFailed = false;
+      try {
+        await _adbService.connectWifi(ip, port: connectionPort);
+      } on AdbCommandException catch (error) {
+        final output = '${error.result.stdout}\n${error.result.stderr}'
+            .toLowerCase();
+        // Wireless debugging can advertise a connection port before pairing.
+        // ADB may return only this line, even with exit code zero.
+        if (connectionPort != '5555' &&
+            output.trim() == 'failed to connect to ${endpoint.toLowerCase()}') {
+          _onLog('Wireless connection failed: $error', 'error');
+          if (_pairedWirelessAddresses.contains(ip)) {
+            return 'Wireless connection failed for $ip. Pairing succeeded. '
+                'Keep Wireless debugging on, then tap the device to retry.';
+          }
+          return 'Wireless connection failed for $ip. To pair, open Wireless debugging → '
+              'Pair device with pairing code on the tablet. Leave the six-digit PIN visible. '
+              'Tap the matching “Ready to pair” tile and enter the PIN. '
+              'If the tile is missing, tap “Scan again”.';
+        }
+        if (!output.contains('failed to authenticate') &&
+            !output.contains('unauthorized')) {
+          rethrow;
+        }
+        authenticationFailed = true;
+      }
 
-      // Wait a bit and check devices
+      // "Already connected" can mean an open socket awaiting approval.
+      // Check this exact endpoint before the UI merges duplicate transports.
       await Future.delayed(const Duration(seconds: 2));
-      await _checkDevices();
-      return 'Connected to $ip:$connectionPort.';
+      final detected = await _checkDevices();
+      final target = detected
+          .where((d) => d.transport == 'wifi' && d.serial == endpoint)
+          .firstOrNull;
+      if (target != null && target.status == 'device') {
+        // Save the verified connection port now, even if the app closes
+        // before the next background device check.
+        await _wirelessConnections.rememberConnected(target);
+        return 'Connected to $endpoint.';
+      }
+
+      final reason = switch (target?.status ??
+          (authenticationFailed ? 'unauthorized' : null)) {
+        'unauthorized' => '$endpoint is unauthorized. $wirelessApprovalHelp',
+        'offline' =>
+          '$endpoint is offline. Wake the device, check Wi-Fi and try again.',
+        _ =>
+          'ADB could not confirm $endpoint. Check the device and scan again.',
+      };
+      final failure = 'Wireless connection failed: $reason';
+      _onLog(failure, 'error');
+      return failure;
     } catch (e) {
       _onLog("Wireless connection failed: $e", 'error');
+      if (_isWirelessTimeout(e)) {
+        return 'Wireless connection failed: Turn Wi-Fi off and back on in '
+            'your Peloton’s settings. If pairing, reopen the pairing dialog '
+            'for a new code. Then scan again.';
+      }
       return 'Wireless connection failed: $e';
     } finally {
       _setBusy(false);
@@ -2006,13 +2487,13 @@ class AppProvider with ChangeNotifier {
 
   /// Set the default HOME launcher activity on the selected device.
   Future<bool> setDefaultLauncher(String component) async {
-    if (selectedDevice == null) return false;
+    final target = selectedDevice;
+    if (target == null) return false;
     _setBusy(true);
     try {
-      return await _adbService.setDefaultLauncher(
-        selectedDevice!.serial,
-        component,
-      );
+      await _snapshotBeforeChange(target);
+      if (selectedDevice != target) return false;
+      return await _adbService.setDefaultLauncher(target.serial, component);
     } catch (e) {
       _onLog("Error setting default launcher: $e", 'error');
       return false;
@@ -2088,15 +2569,31 @@ class AppProvider with ChangeNotifier {
             : "Scanning user-installed apps...",
         'info',
       );
-      return await _adbService.listInstalledApps(
+      final apps = await _adbService.listInstalledApps(
         selectedDevice!.serial,
         includeSystemApps: includeSystemApps,
       );
+      return withCatalogNames(apps, _catalogAppNames);
     } catch (e) {
       _onLog("Error listing installed apps: $e", 'error');
       return [];
     } finally {
       _setBusy(false);
+    }
+  }
+
+  /// Sizes for [apps] by package name. Empty when the device can't report them.
+  Future<Map<String, int>> installedAppSizes(
+    List<InstalledAppModel> apps,
+  ) async {
+    final device = selectedDevice;
+    if (device == null || apps.isEmpty) return {};
+    try {
+      final sizes = await _adbService.getInstalledAppSizes(device.serial, apps);
+      return selectedDevice?.serial == device.serial ? sizes : {};
+    } catch (e) {
+      _onLog("Error reading app sizes: $e", 'error');
+      return {};
     }
   }
 
@@ -2178,9 +2675,12 @@ class AppProvider with ChangeNotifier {
   }
 
   Future<Map<String, bool>> setBuiltinNetflixEnabled(bool enabled) async {
-    if (selectedDevice == null) return {};
+    final target = selectedDevice;
+    if (target == null) return {};
     _setBusy(true);
     try {
+      await _snapshotBeforeChange(target);
+      if (selectedDevice != target) return {};
       _onLog(
         enabled
             ? "Applying built-in Netflix support..."
@@ -2188,8 +2688,8 @@ class AppProvider with ChangeNotifier {
         'info',
       );
       return enabled
-          ? await _adbService.enableBuiltinNetflix(selectedDevice!.serial)
-          : await _adbService.disableBuiltinNetflix(selectedDevice!.serial);
+          ? await _adbService.enableBuiltinNetflix(target.serial)
+          : await _adbService.disableBuiltinNetflix(target.serial);
     } catch (e) {
       _onLog("Error updating built-in Netflix support: $e", 'error');
       return {};
@@ -2226,6 +2726,8 @@ class AppProvider with ChangeNotifier {
       } else {
         _onLog("Found ${devices.length} devices.", 'info');
       }
+      // Approval changes the ADB state without changing mDNS records.
+      await _checkDevices(silent: true);
       return devices;
     } catch (e) {
       _onLog("Scan error: $e", 'error');
@@ -2246,11 +2748,14 @@ class AppProvider with ChangeNotifier {
 
       // Filter logic from python script:
       // 'peloton' in name AND not 'affernet' AND not 'input' AND not 'sensor'
+      // com.onepeloton.location is the tablet's network location source. Apps
+      // such as Hulu can't find the tablet without it.
       final pelotonPackages = allPackages.where((pkg) {
         final lower = pkg.toLowerCase();
         return lower.contains('peloton') &&
             !lower.contains('affernet') &&
             !lower.contains('input') &&
+            !lower.contains('location') &&
             !lower.contains('sensor');
       }).toList();
 
@@ -2276,6 +2781,7 @@ class AppProvider with ChangeNotifier {
     int fail = 0;
 
     try {
+      await _snapshotBeforeChange(target);
       for (final pkg in packages) {
         if (selectedDevice != target) break;
         _onLog("Uninstalling $pkg...", 'info');
@@ -2319,6 +2825,11 @@ class AppProvider with ChangeNotifier {
   ) async {
     return await _adbService.listDirectory(deviceSerial, path);
   }
+
+  static const largeFileBytes = 10 * 1024 * 1024;
+
+  Future<List<DeviceFileEntry>> findLargeFiles(String deviceSerial) =>
+      _adbService.findLargeFiles(deviceSerial, minBytes: largeFileBytes);
 
   /// Lets the user pick local files and pushes them into [remoteDir].
   /// Returns the number of files uploaded successfully, or null if the picker
@@ -2540,15 +3051,23 @@ class AppProvider with ChangeNotifier {
   }
 
   /// Reveals [path] in the host file browser, defaulting to the save location.
-  void openSaveLocation({String? path}) {
+  Future<void> openSaveLocation({String? path}) async {
     final target = path ?? _saveLocation;
     if (target == null || target.isEmpty) return;
+    if (!Platform.isWindows && !Platform.isMacOS && !Platform.isLinux) {
+      _onLog('Opening a save folder requires desktop OpenPelo.', 'error');
+      return;
+    }
     final opener = Platform.isWindows
         ? 'explorer'
         : Platform.isMacOS
         ? 'open'
         : 'xdg-open';
-    Process.run(opener, [target]);
+    try {
+      await Process.run(opener, [target]);
+    } on ProcessException catch (error) {
+      _onLog('Could not open the save folder: $error', 'error');
+    }
   }
 
   @override

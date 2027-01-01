@@ -10,7 +10,7 @@ import 'scrcpy_preview_buffer.dart';
 import 'scrcpy_protocol.dart';
 import 'scrcpy_relay_client.dart';
 
-/// A single, owned scrcpy v3.3.4 server session for a desktop ADB device.
+/// A single scrcpy v3.3.4 session over desktop ADB or Android's Kadb client.
 /// [packets] is broadcast: attach recorders after [start], and use
 /// [codecConfig] to seed a recorder started after the initial config packet.
 class ScrcpyService {
@@ -26,6 +26,8 @@ class ScrcpyService {
       StreamController<ScrcpyVideoPacket>.broadcast(sync: true);
 
   Process? _process;
+  final MethodChannel? _android;
+  String? _androidSession;
   Socket? _videoSocket;
   Socket? _controlSocket;
   _SocketReader? _videoReader;
@@ -52,7 +54,12 @@ class ScrcpyService {
     this.maxSize = 1280,
     this.maxFps = 30,
     this.videoBitRate = 4000000,
-  }) {
+    MethodChannel? androidBridge,
+  }) : _android =
+           androidBridge ??
+           (Platform.isAndroid
+               ? const MethodChannel('com.doudar.openpelo/adb')
+               : null) {
     if (maxSize < 0 ||
         maxSize > 16384 ||
         maxFps < 1 ||
@@ -78,8 +85,10 @@ class ScrcpyService {
   }
 
   Future<void> _startInternal() async {
-    if (adbService.isMobile) {
-      throw UnsupportedError('Embedded scrcpy requires desktop ADB');
+    if (adbService.isMobile && _android == null) {
+      throw UnsupportedError(
+        'Live mirroring requires Android or desktop OpenPelo',
+      );
     }
     try {
       final scid = Random.secure().nextInt(0x7fffffff) + 1;
@@ -108,47 +117,31 @@ class ScrcpyService {
         await localFile.delete().catchError((Object _) => localFile);
       }
 
-      final forward = await adbService.runAdbCommand(
-        [
-          '-s',
-          serial,
-          'forward',
-          '--no-rebind',
-          'tcp:0',
-          'localabstract:scrcpy_$scidHex',
-        ],
-        timeout: const Duration(seconds: 10),
-        logOutput: false,
-      );
-      _forwardPort = int.tryParse(forward.stdout.toString().trim());
-      if (_forwardPort == null || _forwardPort! <= 0 || _forwardPort! > 65535) {
-        throw StateError('ADB did not return a scrcpy forward port');
+      String? token;
+      if (_android != null) {
+        _androidSession = scidHex;
+        token = _randomToken();
+        _forwardPort = await _android
+            .invokeMethod<int>('startMirror', {
+              'serial': serial,
+              'scid': scidHex,
+              'token': token,
+              'maxSize': maxSize,
+              'maxFps': maxFps,
+              'bitRate': videoBitRate,
+            })
+            .timeout(const Duration(seconds: 18));
+        if (_forwardPort == null ||
+            _forwardPort! <= 0 ||
+            _forwardPort! > 65535) {
+          throw StateError('Android did not return a valid mirror port');
+        }
+      } else {
+        await _startDesktopServer(scidHex);
       }
       _ensureOpen();
-
-      // scid is parsed as hexadecimal by scrcpy. A single shell command keeps
-      // CLASSPATH local to this owned server process.
-      _process = await adbService.startAdbProcess([
-        '-s',
-        serial,
-        'shell',
-        'CLASSPATH=$_remoteServer app_process / com.genymobile.scrcpy.Server '
-            '$serverVersion scid=$scidHex video=true audio=false control=true '
-            'tunnel_forward=true video_codec=h264 send_frame_meta=true '
-            'send_codec_meta=true send_device_meta=true send_dummy_byte=true '
-            'max_size=$maxSize max_fps=$maxFps video_bit_rate=$videoBitRate '
-            'video_codec_options=max-bframes:int=0,i-frame-interval:int=1 '
-            'cleanup=false',
-      ]);
+      await _openSocketsAndReadHeader(token);
       _ensureOpen();
-      _drainProcess(_process!);
-
-      await _openSocketsAndReadHeader();
-      _ensureOpen();
-      // The control channel is bidirectional (clipboard and device messages).
-      // Even when ignored, its incoming bytes must be drained.
-      _controlSocket!.listen((_) {}, onError: (Object _) {});
-
       await _startRelay();
       _ensureOpen();
       unawaited(_readPackets());
@@ -159,11 +152,48 @@ class ScrcpyService {
     }
   }
 
+  Future<void> _startDesktopServer(String scidHex) async {
+    final forward = await adbService.runAdbCommand(
+      [
+        '-s',
+        serial,
+        'forward',
+        '--no-rebind',
+        'tcp:0',
+        'localabstract:scrcpy_$scidHex',
+      ],
+      timeout: const Duration(seconds: 10),
+      logOutput: false,
+    );
+    _forwardPort = int.tryParse(forward.stdout.toString().trim());
+    if (_forwardPort == null || _forwardPort! <= 0 || _forwardPort! > 65535) {
+      throw StateError('ADB did not return a scrcpy forward port');
+    }
+    _ensureOpen();
+
+    // scid is parsed as hexadecimal by scrcpy. A single shell command keeps
+    // CLASSPATH local to this owned server process.
+    _process = await adbService.startAdbProcess([
+      '-s',
+      serial,
+      'shell',
+      'CLASSPATH=$_remoteServer app_process / com.genymobile.scrcpy.Server '
+          '$serverVersion scid=$scidHex video=true audio=false control=true '
+          'tunnel_forward=true video_codec=h264 send_frame_meta=true '
+          'send_codec_meta=true send_device_meta=true send_dummy_byte=true '
+          'max_size=$maxSize max_fps=$maxFps video_bit_rate=$videoBitRate '
+          'video_codec_options=max-bframes:int=0,i-frame-interval:int=1 '
+          'cleanup=false',
+    ]);
+    _ensureOpen();
+    _drainProcess(_process!);
+  }
+
   void _ensureOpen() {
     if (_closed) throw StateError('scrcpy session closed during startup');
   }
 
-  Future<void> _openSocketsAndReadHeader() async {
+  Future<void> _openSocketsAndReadHeader(String? token) async {
     final deadline = DateTime.now().add(const Duration(seconds: 10));
     Object? lastError;
     while (!_closed && DateTime.now().isBefore(deadline)) {
@@ -174,16 +204,47 @@ class ScrcpyService {
         _videoSocket = await Socket.connect(
           InternetAddress.loopbackIPv4,
           _forwardPort!,
-          timeout: const Duration(seconds: 1),
+          timeout: const Duration(seconds: 3),
         );
+        _videoSocket!.setOption(SocketOption.tcpNoDelay, true);
+        _videoReader = _SocketReader(_videoSocket!);
+        // Kadb authenticates the two loopback connections in order. Consume
+        // the ACK separately so coalesced scrcpy header bytes stay buffered.
+        if (token != null) {
+          _videoSocket!.add(ascii.encode(token));
+          await _videoSocket!.flush();
+          final ack = await _videoReader!.readExactly(
+            1,
+            timeout: const Duration(seconds: 3),
+          );
+          if (ack.single != 1) {
+            throw const FormatException('Mirror video channel rejected');
+          }
+        }
         _controlSocket = await Socket.connect(
           InternetAddress.loopbackIPv4,
           _forwardPort!,
-          timeout: const Duration(seconds: 1),
+          timeout: const Duration(seconds: 3),
         );
-        _videoSocket!.setOption(SocketOption.tcpNoDelay, true);
         _controlSocket!.setOption(SocketOption.tcpNoDelay, true);
-        _videoReader = _SocketReader(_videoSocket!);
+        // Keep draining clipboard and device messages after the handshake.
+        final ack = Completer<bool>();
+        void finish(bool ok) {
+          if (!ack.isCompleted) ack.complete(ok);
+        }
+
+        _controlSocket!.listen(
+          (data) => finish(data.isNotEmpty && data.first == 1),
+          onError: (Object _) => finish(false),
+          onDone: () => finish(false),
+        );
+        if (token != null) {
+          _controlSocket!.add(ascii.encode(token));
+          await _controlSocket!.flush();
+          if (!await ack.future.timeout(const Duration(seconds: 3))) {
+            throw const FormatException('Mirror control channel rejected');
+          }
+        }
         final dummy = await _videoReader!.readExactly(
           1,
           timeout: const Duration(seconds: 2),
@@ -219,6 +280,7 @@ class ScrcpyService {
         _videoReader = null;
         _videoSocket = null;
         _controlSocket = null;
+        if (token != null) rethrow;
         if (_closed) break;
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
@@ -275,12 +337,17 @@ class ScrcpyService {
     }
   }
 
+  static String _randomToken() {
+    final random = Random.secure();
+    return List<int>.generate(
+      16,
+      (_) => random.nextInt(256),
+    ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
   Future<void> _startRelay() async {
     _relay = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final token = List<int>.generate(
-      16,
-      (_) => Random.secure().nextInt(256),
-    ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final token = _randomToken();
     _relayPath = '/$token/video.ts';
     relayUri = Uri.parse('http://127.0.0.1:${_relay!.port}$_relayPath');
     _relay!.listen((request) {
@@ -379,6 +446,11 @@ class ScrcpyService {
     await _controlSocket!.flush();
   }
 
+  Future<void> resetVideo() async {
+    _send(Uint8List.fromList([17])); // scrcpy 3.3.4 TYPE_RESET_VIDEO
+    await _controlSocket!.flush();
+  }
+
   Future<void> injectScroll({
     required int x,
     required int y,
@@ -434,7 +506,16 @@ class ScrcpyService {
         onTimeout: () => -1,
       );
     }
-    if (_forwardPort != null) {
+    if (_androidSession != null) {
+      try {
+        await _android!
+            .invokeMethod<void>('stopMirror', {
+              'serial': serial,
+              'scid': _androidSession,
+            })
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {}
+    } else if (_forwardPort != null) {
       try {
         await adbService.runAdbCommand(
           ['-s', serial, 'forward', '--remove', 'tcp:$_forwardPort'],

@@ -58,6 +58,34 @@ void main() {
     },
   );
 
+  test('only one pinned Moonlight build is offered for each tablet', () async {
+    final apps = await ConfigService().loadApps();
+    final catalog = CatalogSnapshot({
+      for (final app in apps.values.where(
+        (app) => app.recommendationId == 'moonlight',
+      ))
+        app.name: app.withProbe(
+          ApkMetadata(
+            minSdk: app.url.contains('v12.1/') ? 16 : 21,
+            nativeAbis: [],
+          ),
+          app.url,
+        ),
+    }, const {});
+    for (final (api, version) in [(19, '12.1'), (24, '12.2')]) {
+      final tablet = DeviceModel(
+        serial: 'bike',
+        status: 'device',
+        transport: 'usb',
+        apiLevel: api,
+      );
+      final moonlight = catalog.forDevice(tablet).values.single;
+      expect(moonlight.url, contains('/v$version/'));
+      expect(moonlight.androidPackage, 'com.limelight');
+      expect(moonlight.sha256, isNotNull);
+    }
+  });
+
   test(
     'device filtering selects compatible Lawnchair and drops unavailable apps',
     () async {
