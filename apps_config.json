@@ -171,9 +171,19 @@
     },
     "FireFox Focus": {
       "category": "Browsers",
-      "url": "https://ftp.mozilla.org/pub/focus/releases/133.0.3/android/focus-133.0.3-android-arm64-v8a/focus-133.0.3.multi.android-arm64-v8a.apk",
-      "asset_name": "focus-133.0.3.multi.android-arm64-v8a.apk",
-      "description": "Only non-profit-backed browser that is secure, private & fast"
+      "variant_group": "firefox-focus",
+      "url": "https://archive.mozilla.org/pub/focus/releases/{version}/android/focus-{version}-android-arm64-v8a/focus-{version}.multi.android-arm64-v8a.apk",
+      "asset_name": "focus-arm64.apk",
+      "package_id": "org.mozilla.focus",
+      "description": "Private browser from Mozilla’s stable release channel (ARM64). Clears your history when you finish."
+    },
+    "FireFox Focus ARM32": {
+      "category": "Browsers",
+      "variant_group": "firefox-focus",
+      "url": "https://archive.mozilla.org/pub/focus/releases/{version}/android/focus-{version}-android-armeabi-v7a/focus-{version}.multi.android-armeabi-v7a.apk",
+      "asset_name": "focus-arm32.apk",
+      "package_id": "org.mozilla.focus",
+      "description": "Private browser from Mozilla’s stable release channel (32-bit ARM). Clears your history when you finish."
     },
     "Fulguris": {
       "category": "Browsers",

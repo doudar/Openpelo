@@ -18,7 +18,9 @@ class CatalogResolver {
       throw const FormatException('APK source must use HTTPS.');
     }
     if (uri.host == 'archive.mozilla.org' &&
-        uri.path.startsWith('/pub/fenix/releases/') &&
+        // Firefox and Focus are released together under the same version.
+        (uri.path.startsWith('/pub/fenix/releases/') ||
+            uri.path.startsWith('/pub/focus/releases/')) &&
         app.url.contains('{version}')) {
       final versions = await _lookup(
         Uri.https('product-details.mozilla.org', '/1.0/mobile_versions.json'),

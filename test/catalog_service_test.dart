@@ -180,6 +180,28 @@ void main() {
     },
   );
 
+  test('Focus follows the stable Firefox version', () async {
+    var requests = 0;
+    final resolver = CatalogResolver((uri) async {
+      expect(uri.host, 'product-details.mozilla.org');
+      requests++;
+      return {'version': '162.0.2'};
+    });
+    AppModel app(String url) => AppModel(name: 'a', description: '', url: url);
+    for (final product in ['focus', 'fenix']) {
+      final result = await resolver.resolve(
+        app(
+          'https://archive.mozilla.org/pub/$product/releases/{version}/$product-{version}.apk',
+        ),
+      );
+      expect(
+        result.url,
+        'https://archive.mozilla.org/pub/$product/releases/162.0.2/$product-162.0.2.apk',
+      );
+    }
+    expect(requests, 1);
+  });
+
   test('filters actual ABI and API including universal and 32-bit support', () {
     AppModel app(String name, int minSdk, List<String> abis) => AppModel(
       name: name,
