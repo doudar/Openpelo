@@ -763,7 +763,7 @@ void main() {
               session: WizardInstallSession(
                 deviceScopeKey: bike.identityKey!,
                 queuedApps: const [],
-                preExistingInstalledPackages: const {'com.ss2k.companion'},
+                preExistingInstalledPackages: const {'com.smartspin2k.app'},
                 catalogLauncherPackages: const {},
               ),
               onBackToChooseApps: () {},
@@ -884,7 +884,7 @@ void main() {
         preExistingInstalledPackages: const {
           'app.lawnchair',
           'com.spop.poverlay',
-          'com.ss2k.companion',
+          'com.smartspin2k.app',
           'com.google.android.tts',
           'org.afferfree',
         },

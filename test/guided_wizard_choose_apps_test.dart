@@ -108,7 +108,7 @@ Map<String, AppModel> _sampleCatalog() => {
   'SmartSpin2k': _makeApp(
     'SmartSpin2k',
     category: 'Fitness',
-    packageId: 'com.ss2k.companion',
+    packageId: 'com.smartspin2k.app',
     recommendationId: 'smartspin2k',
   ),
   'Grupetto': _makeApp(

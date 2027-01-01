@@ -1017,7 +1017,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
         pkgs.contains('com.spop.poverlay');
     final hasSs2k =
         installedRecIds.contains('smartspin2k') ||
-        pkgs.any((p) => p.contains('ss2k'));
+        pkgs.contains('com.smartspin2k.app');
     final hasGoogleTts =
         installedRecIds.contains('google-tts') ||
         pkgs.contains('com.google.android.tts');
