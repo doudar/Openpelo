@@ -13,6 +13,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var adb: AndroidAdb? = null
     private val packages = LocalPackages(this)
+    private val recordings = RecordingExport(this)
     private var mirrorChannel: MethodChannel? = null
     private var pendingMirrorLaunch = false
 
@@ -26,6 +27,8 @@ class MainActivity : FlutterActivity() {
         adb = AndroidAdb(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.doudar.openpelo/packages")
             .setMethodCallHandler(packages)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.doudar.openpelo/recordings")
+            .setMethodCallHandler(recordings)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.doudar.openpelo/adb")
             .setMethodCallHandler(adb)
         pendingMirrorLaunch = consumeMirrorExtra(intent)
@@ -87,6 +90,9 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.doudar.openpelo/packages")
             .setMethodCallHandler(null)
         packages.close()
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.doudar.openpelo/recordings")
+            .setMethodCallHandler(null)
+        recordings.close()
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.doudar.openpelo/adb")
             .setMethodCallHandler(null)
         adb?.close()
@@ -95,6 +101,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (recordings.onResult(requestCode, resultCode, data)) return
         if (!packages.onResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
     }
 }

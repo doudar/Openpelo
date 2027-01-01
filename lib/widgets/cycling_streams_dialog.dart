@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -55,6 +56,8 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
       if (_includePinned || !_shortcuts.pinnedIds.contains(game.value))
         game.key: game.value,
   };
+  bool get _removingIcons =>
+      _launcherGames.isEmpty && _shortcuts.launcherGames.isNotEmpty;
   List<String> get _pinned => [
     for (final game in _ids.entries)
       if (_shortcuts.pinnedIds.contains(game.value)) game.key,
@@ -144,16 +147,11 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
 
         // Native Moonlight pins are only meaningful for a known host and game.
         // The helper's launcher aliases are visible even with Sunshine offline.
-        SavedStreams? saved;
-        if (_selected.isNotEmpty) {
-          try {
-            final commands = await _commands();
-            if (!mounted || app.selectedDevice != device) return;
-            saved = await app.savedStreams(device, commands);
-          } on FormatException {
-            // An old game path must not hide the icons already on the tablet.
-          }
-        }
+        final commands = await _commands(skipInvalid: true);
+        if (!mounted || app.selectedDevice != device) return;
+        final saved = commands.isEmpty
+            ? null
+            : await app.savedStreams(device, commands);
         if (!mounted || app.selectedDevice != device) return;
         final shortcuts =
             saved?.shortcuts ??
@@ -201,7 +199,7 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
     }
   }
 
-  Future<Map<String, String>> _commands() async {
+  Future<Map<String, String>> _commands({bool skipInvalid = false}) async {
     final commands = <String, String>{};
     for (final game in _selected) {
       try {
@@ -209,6 +207,7 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
           _paths[game]!.text.trim(),
         );
       } on FormatException catch (e) {
+        if (skipInvalid) continue;
         throw FormatException('$game — ${e.message}');
       }
     }
@@ -223,7 +222,9 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
         ? null
         : await app.savedStreams(device, commands);
     if (!mounted) return;
-    if (saved == null || device != app.selectedDevice) {
+    if (saved == null ||
+        device != app.selectedDevice ||
+        !commands.keys.every(saved.games.containsKey)) {
       _go(_Step.sunshine);
       return;
     }
@@ -371,15 +372,22 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
       final current = await app.streamShortcuts(device, _uuid);
       if (!mounted || device != app.selectedDevice) return;
       final previous = _launcherGames;
+      final existing = _shortcuts.launcherGames;
       _shortcuts = current;
       final games = _launcherGames;
-      if (games.keys.any((game) => !previous.containsKey(game))) {
+      if (games.keys.any((game) => !previous.containsKey(game)) ||
+          !setEquals(existing, current.launcherGames) ||
+          (_removingIcons && previous.isNotEmpty)) {
+        // Never turn a create/update action into an unreviewed removal.
+        _confirmed = false;
         _notice =
             'Moonlight shortcuts changed. Review the icons and try again.';
         return;
       }
       if (games.isNotEmpty) {
         await app.installStreamIcons(device, _uuid, games);
+      } else if (_removingIcons) {
+        await app.removeStreamIcons(device);
       }
       if (mounted) _go(_Step.done);
     });
@@ -755,7 +763,10 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
             Text(
               'OpenPelo Streams will show only ${_launcherGames.keys.join(', ')} in the app drawer. Use a launcher that shows sideloaded apps, such as Lawnchair.',
             ),
-          ],
+          ] else if (_removingIcons)
+            Text(
+              'OpenPelo will remove the OpenPelo Streams helper and its app drawer icons for ${_shortcuts.launcherGames.join(', ')}. Your Moonlight pins and pairing will stay in place.',
+            ),
           CheckboxListTile(
             controlAffinity: ListTileControlAffinity.leading,
             contentPadding: EdgeInsets.zero,
@@ -870,7 +881,9 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
       ),
       _Step.peloton => (
         _savedHost == null ? 'Pair your Peloton' : 'Check Moonlight',
-        _launcherGames.isEmpty
+        _removingIcons
+            ? 'Remove drawer icons'
+            : _launcherGames.isEmpty
             ? 'Use existing shortcuts'
             : _shortcuts.launcherGames.isNotEmpty
             ? 'Update icons'

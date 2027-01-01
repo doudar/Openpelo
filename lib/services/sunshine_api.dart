@@ -93,6 +93,8 @@ class SunshineApi {
       final result = await _json(
         '/api/apps',
         data: {
+          // Older hosts require this key even when there are no commands.
+          'prep-cmd': const [],
           if (index != -1) ...apps[index],
           'index': index,
           'name': name,
@@ -100,7 +102,7 @@ class SunshineApi {
           'detached': [entry.value],
         },
       );
-      if (result['status'] != true) {
+      if (!_succeeded(result['status'])) {
         throw SunshineException('Sunshine could not save $name.');
       }
       // Sunshine sorts by name on each save, invalidating the old indices.
@@ -114,6 +116,10 @@ class SunshineApi {
     }
     return ids;
   }
+
+  // Legacy Sunshine serializes scalar values as strings in both the API
+  // and apps.json. Accept only the exact representations it writes.
+  static bool _succeeded(Object? status) => status == true || status == 'true';
 
   Future<List<Map<String, dynamic>>> _apps() async {
     final apps = (await _json('/api/apps'))['apps'];
@@ -143,12 +149,15 @@ class SunshineApi {
       final other = app['name'] as String;
       if (appId(other) != id) continue;
       final detached = app['detached'];
+      final owner = app['openpelo'];
+      final managed = owner == '1' || (owner is int && owner == 1);
+      final elevated = app['elevated'] ?? false;
       if (other != name ||
           index != -1 ||
-          app['openpelo'] != 1 ||
+          !managed ||
           (app['image-path'] ?? '') != '' ||
           (app['cmd'] ?? '') != '' ||
-          (app['elevated'] ?? false) != false ||
+          (elevated != false && elevated != 'false') ||
           detached is! List ||
           detached.length != 1 ||
           detached.single is! String) {
@@ -173,7 +182,7 @@ class SunshineApi {
       '/api/pin',
       data: {'pairing_id': ?id, 'pin': pin, 'name': 'Peloton'},
     );
-    if (result['status'] != true) {
+    if (!_succeeded(result['status'])) {
       throw const SunshineException(
         'Pairing failed. Request a new PIN in Moonlight.',
       );

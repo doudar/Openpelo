@@ -12,6 +12,8 @@ class SavedStreams {
 
   final String uuid;
   final String? hostName;
+
+  /// Individually verified games. New or changed games may still need setup.
   final Map<String, int> games;
   final MoonlightShortcuts shortcuts;
 
@@ -28,10 +30,11 @@ class SavedStreams {
       final uuid = await host
           .hostUuid(requireIdle: false)
           .timeout(const Duration(seconds: 2));
-      final games = await (localApps ?? SunshineLocalApps()).matchingGames(
+      final matches = await (localApps ?? SunshineLocalApps()).matchingGames(
         commands,
       );
-      if (!commands.keys.every(games.containsKey)) return null;
+      final games = {for (final game in commands.keys) game: ?matches[game]};
+      if (games.isEmpty) return null;
       final shortcuts = await readShortcuts(uuid);
       if (!shortcuts.hasHost) return null;
       return SavedStreams(uuid, host.hostName, games, shortcuts);

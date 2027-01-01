@@ -12,10 +12,20 @@ const _zwift = 'Zwift (OpenPelo)';
 const _myWhoosh = 'MyWhoosh (OpenPelo)';
 
 SunshineApi _api(http.Response Function(http.Request request) handler) {
+  final requests = <http.Request>[];
   final api = SunshineApi(
     username: 'rider',
     password: 'private:password',
     client: MockClient((request) async {
+      requests.add(request);
+      return handler(request);
+    }),
+  );
+  addTearDown(api.close);
+  // The API translates client exceptions, including failed expectations.
+  // Verify the requests outside the mock so negative tests cannot hide them.
+  addTearDown(() {
+    for (final request in requests) {
       expect(request.followRedirects, isFalse);
       expect(request.url.host, '127.0.0.1');
       if (request.url.path == '/serverinfo') {
@@ -35,10 +45,8 @@ SunshineApi _api(http.Response Function(http.Request request) handler) {
         expect(request.headers.containsKey('origin'), isFalse);
         expect(request.headers.containsKey('referer'), isFalse);
       }
-      return handler(request);
-    }),
-  );
-  addTearDown(api.close);
+    }
+  });
   return api;
 }
 
@@ -91,6 +99,9 @@ void main() {
     () async {
       const desktop = {'name': 'Desktop', 'image-path': 'desktop.png'};
       const custom = {'name': 'Zwift', 'cmd': 'my-launcher'};
+      const prep = [
+        {'do': 'prepare', 'undo': 'restore'},
+      ];
       final apps = <Map<String, dynamic>>[
         desktop,
         custom,
@@ -98,6 +109,7 @@ void main() {
           'name': _zwift,
           'openpelo': 1,
           'detached': ['old-path'],
+          'prep-cmd': prep,
           'exit-timeout': 30,
         },
       ];
@@ -132,10 +144,41 @@ void main() {
       expect(await api.configureApps(commands), ids);
       expect(writes, [-1, -1, 4]);
       expect(apps, containsAll([desktop, custom]));
+      for (final name in [_rouvy, _myWhoosh]) {
+        expect(apps.singleWhere((app) => app['name'] == name)['prep-cmd'], []);
+      }
+      expect(apps.last['prep-cmd'], prep);
       expect(apps.last['exit-timeout'], 30);
       expect(apps.last['detached'], [commands[_zwift]]);
     },
   );
+
+  test('updates legacy apps and recognizes string-valued saves', () async {
+    final app = <String, dynamic>{
+      'name': _zwift,
+      'openpelo': '1',
+      'elevated': 'false',
+      'detached': ['old'],
+    };
+    final writes = <Map<String, dynamic>>[];
+    final api = _api((request) {
+      if (request.method == 'GET') {
+        return _json({
+          'apps': [app],
+        });
+      }
+      final payload = jsonDecode(request.body) as Map<String, dynamic>;
+      writes.add(payload);
+      app['detached'] = payload['detached'];
+      return _json({'status': 'true'});
+    });
+    for (var i = 0; i < 2; i++) {
+      expect(await api.configureApps({_zwift: 'new'}), {_zwift: 1355699539});
+    }
+    expect(writes.single['index'], 0);
+    expect(writes.single['prep-cmd'], []);
+    expect(writes.single['detached'], ['new']);
+  });
 
   test(
     'a custom, ambiguous or unsupported existing app prevents any writes',
@@ -162,18 +205,28 @@ void main() {
         [
           {...managed, 'elevated': true},
         ],
+        for (final elevated in ['true', 'False', '0', 0])
+          [
+            {...managed, 'elevated': elevated},
+          ],
+        for (final owner in ['01', 'true', true, 1.0])
+          [
+            {...managed, 'openpelo': owner},
+          ],
         [
           {'cmd': 'broken'},
         ],
       ]) {
+        final methods = <String>[];
         final api = _api((request) {
-          expect(request.method, 'GET');
+          methods.add(request.method);
           return _json({'apps': apps});
         });
         await expectLater(
           api.configureApps({_rouvy: 'first', _zwift: 'second'}),
           throwsA(isA<SunshineException>()),
         );
+        expect(methods, ['GET']);
       }
     },
   );
@@ -220,7 +273,7 @@ void main() {
     final api = _api((request) {
       if (request.method == 'GET') return http.Response('', 404);
       expect(jsonDecode(request.body), {'pin': '1234', 'name': 'Peloton'});
-      return _json({'status': true});
+      return _json({'status': 'true'});
     });
     await api.pair('1234');
   });
@@ -243,14 +296,26 @@ void main() {
           ],
         },
       ]) {
+        final methods = <String>[];
         final api = _api((request) {
-          expect(request.method, 'GET');
+          methods.add(request.method);
           return _json(pending);
         });
         await expectLater(api.pair('1234'), throwsA(isA<SunshineException>()));
+        expect(methods, ['GET']);
       }
     },
   );
+
+  test('only accepts exact successful status values', () async {
+    for (final status in ['false', 'TRUE', '1', 1, null]) {
+      final api = _api((request) {
+        if (request.method == 'GET') return http.Response('', 404);
+        return _json({'status': status});
+      });
+      await expectLater(api.pair('1234'), throwsA(isA<SunshineException>()));
+    }
+  });
 
   test(
     'validates PIN input locally and surfaces rejection by Sunshine',

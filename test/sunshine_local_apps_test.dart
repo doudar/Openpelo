@@ -97,6 +97,14 @@ void main() {
       },
     );
 
+    test('recognizes string-valued legacy settings from disk', () async {
+      await writeApps([
+        {..._zwift, 'openpelo': '1', 'elevated': 'false'},
+        {..._rouvy, 'openpelo': '1', 'elevated': 'true'},
+      ]);
+      expect(await local.matchingGames(_commands), {'Zwift': 1355699539});
+    });
+
     test('ambiguous or edited entries cannot suppress setup', () async {
       for (final entries in [
         [_zwift, _zwift],

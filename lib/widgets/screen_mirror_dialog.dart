@@ -577,15 +577,20 @@ class _ScreenMirrorDialogState extends State<ScreenMirrorDialog>
                             icon: Icon(item.$2, size: 18),
                             label: Text(item.$3),
                           ),
-                        TextButton.icon(
-                          onPressed: stream?.lastRecordingPath == null
-                              ? null
-                              : () => _provider.openSaveLocation(
-                                  path: p.dirname(stream!.lastRecordingPath!),
-                                ),
-                          icon: const Icon(Icons.folder_outlined, size: 18),
-                          label: const Text('Recordings'),
-                        ),
+                        if (Platform.isAndroid)
+                          AndroidRecordingExportButton(
+                            path: stream?.lastRecordingPath,
+                          )
+                        else
+                          TextButton.icon(
+                            onPressed: stream?.lastRecordingPath == null
+                                ? null
+                                : () => _provider.openSaveLocation(
+                                    path: p.dirname(stream!.lastRecordingPath!),
+                                  ),
+                            icon: const Icon(Icons.folder_outlined, size: 18),
+                            label: const Text('Recordings'),
+                          ),
                       ],
                     ),
                     Text(
@@ -604,6 +609,72 @@ class _ScreenMirrorDialogState extends State<ScreenMirrorDialog>
                 ),
               ),
             ),
+    );
+  }
+}
+
+/// Export the last finalized MP4 from Android's app-private save folder.
+class AndroidRecordingExportButton extends StatefulWidget {
+  const AndroidRecordingExportButton({super.key, required this.path});
+  final String? path;
+
+  @override
+  State<AndroidRecordingExportButton> createState() =>
+      _AndroidRecordingExportButtonState();
+}
+
+class _AndroidRecordingExportButtonState
+    extends State<AndroidRecordingExportButton> {
+  static const _channel = MethodChannel('com.doudar.openpelo/recordings');
+  bool _busy = false;
+  String? _exported;
+  String? _attempted;
+  String? _error;
+
+  Future<void> _export() async {
+    final path = widget.path;
+    if (_busy || path == null) return;
+    setState(() {
+      _busy = true;
+      _attempted = path;
+      _error = null;
+    });
+    try {
+      if (await _channel.invokeMethod<bool>('export', path) == true) {
+        _exported = path;
+      }
+    } on PlatformException catch (error) {
+      _error = error.message ?? 'Could not export the recording.';
+    } on MissingPluginException {
+      _error = 'Recording export is unavailable on this device.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final saved = _exported != null && _exported == widget.path;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextButton.icon(
+          onPressed: _busy || widget.path == null ? null : _export,
+          icon: Icon(saved ? Icons.check : Icons.save_alt, size: 18),
+          label: Text(
+            _busy
+                ? 'Exporting…'
+                : saved
+                ? 'Export again'
+                : 'Export MP4',
+          ),
+        ),
+        if (_error != null && _attempted == widget.path)
+          Text(
+            _error!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+      ],
     );
   }
 }

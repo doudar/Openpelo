@@ -24,9 +24,11 @@ class _Tablet extends AppProvider {
   DeviceModel? prepared;
   bool opens = true;
   Map<String, int>? icons;
+  DeviceModel? removedFrom;
   String? host;
   DeviceModel? mirrored;
   MoonlightShortcuts shortcuts = const MoonlightShortcuts();
+  final expectedCommands = {'Zwift': r'"C:\Zwift\ZwiftLauncher.exe"'};
   Completer<Set<String>>? pendingIcons;
   @override
   Future<Set<String>> installedStreamIcons(DeviceModel target) async =>
@@ -38,7 +40,7 @@ class _Tablet extends AppProvider {
     Map<String, String> commands,
   ) async {
     if (!shortcuts.hasHost) return null;
-    expect(commands, {'Zwift': r'"C:\Zwift\ZwiftLauncher.exe"'});
+    expect(commands, expectedCommands);
     return SavedStreams(await _Host().hostUuid(), 'RIDE-PC', {
       'Zwift': 1355699539,
     }, shortcuts);
@@ -83,6 +85,11 @@ class _Tablet extends AppProvider {
     host = uuid;
   }
 
+  @override
+  Future<void> removeStreamIcons(DeviceModel target) async {
+    removedFrom = target;
+  }
+
   void switchDevice(DeviceModel? target) {
     selectedDevice = target;
     notifyListeners();
@@ -98,9 +105,11 @@ class _Installer extends SunshineInstall {
 
   bool installed = false;
   bool found = true;
+  String? rouvy;
 
   @override
   Future<Map<String, String>> detectGames() async => {
+    'ROUVY': ?rouvy,
     if (found) 'Zwift': r'C:\Zwift\ZwiftLauncher.exe',
   };
 
@@ -236,6 +245,40 @@ void main() {
     },
   );
 
+  for (final validPath in [true, false]) {
+    testWidgets(
+      'Zwift stays visible and adding ROUVY requires setup (valid path: $validPath)',
+      (tester) async {
+        installer.rouvy = validPath
+            ? r'C:\ROUVY\Launcher.exe'
+            : r'C:\ROUVY\Missing.exe';
+        if (validPath) {
+          app.expectedCommands['ROUVY'] = r'"C:\ROUVY\Launcher.exe"';
+        }
+        app.shortcuts = const MoonlightShortcuts(
+          hasHost: true,
+          pinnedIds: {1355699539},
+        );
+        await show(tester);
+        expect(find.text('Pinned in Moonlight'), findsOneWidget);
+        expect(find.text('Zwift'), findsOneWidget);
+        expect(find.text('ROUVY'), findsNothing);
+        await tap(tester, 'Edit games');
+        await tester.tap(find.byType(Checkbox).first);
+        await tester.pumpAndSettle();
+        await tap(tester, 'Continue');
+        expect(find.text('Check Moonlight'), findsNothing);
+        if (validPath) {
+          expect(find.text('Configure Sunshine'), findsOneWidget);
+        } else {
+          expect(find.textContaining('Application not found'), findsOneWidget);
+        }
+        expect(app.icons, isNull);
+        expect(api.saved, isNull);
+      },
+    );
+  }
+
   testWidgets(
     'a device change during the initial scan cannot show another tablet’s icons',
     (tester) async {
@@ -361,12 +404,71 @@ void main() {
       await tap(tester, 'I can see the selected games in Moonlight');
       await tap(tester, alsoAdd ? 'Create icons' : 'Use existing shortcuts');
       expect(app.icons, alsoAdd ? {'Zwift': 1355699539} : null);
+      expect(app.removedFrom, isNull);
       expect(
         find.text(alsoAdd ? 'Stream icons installed' : 'Streams ready'),
         findsOneWidget,
       );
     });
   }
+
+  testWidgets('using only a Zwift pin removes the old ROUVY helper icon', (
+    tester,
+  ) async {
+    app.shortcuts = const MoonlightShortcuts(
+      hasHost: true,
+      pinnedIds: {1355699539},
+      launcherGames: {'ROUVY'},
+    );
+    await show(tester);
+    expect(app.removedFrom, isNull);
+    await tap(tester, 'Edit games');
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    await tap(tester, 'Continue');
+    expect(find.textContaining('app drawer icons for ROUVY'), findsOneWidget);
+    await tap(tester, 'I can see the selected games in Moonlight');
+    expect(app.removedFrom, isNull);
+    await tap(tester, 'Remove drawer icons');
+    expect(app.removedFrom, _peloton);
+    expect(app.icons, isNull);
+    expect(find.text('Streams ready'), findsOneWidget);
+  });
+
+  testWidgets('a late pin cannot silently turn an update into removal', (
+    tester,
+  ) async {
+    app.shortcuts = const MoonlightShortcuts(
+      hasHost: true,
+      launcherGames: {'Zwift'},
+    );
+    await show(tester);
+    await tap(tester, 'Edit games');
+    await tap(tester, 'Continue');
+    await tap(tester, 'I can see the selected games in Moonlight');
+    app.shortcuts = const MoonlightShortcuts(
+      hasHost: true,
+      pinnedIds: {1355699539},
+      launcherGames: {'Zwift'},
+    );
+    await tap(tester, 'Update icons');
+    expect(find.textContaining('Review the icons'), findsOneWidget);
+    expect(app.removedFrom, isNull);
+    expect(app.icons, isNull);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Remove drawer icons'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(tester, 'Also show pinned games in the app drawer');
+    await tap(tester, 'I can see the selected games in Moonlight');
+    await tap(tester, 'Update icons');
+    expect(app.icons, {'Zwift': 1355699539});
+    expect(app.removedFrom, isNull);
+  });
 
   testWidgets('checks again for pins added in Remote before writing', (
     tester,

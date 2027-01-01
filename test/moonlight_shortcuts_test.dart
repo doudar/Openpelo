@@ -105,15 +105,20 @@ void main() {
       expect(queries, isEmpty);
     });
 
-    test(
-      'an unrelated game cannot substitute for a missing selection',
-      () async {
-        local.games = {'ROUVY': 540493292, 'MyWhoosh': 501519789};
-        expect(await find(), isNull);
-        expect(local.reads, 1);
-        expect(queries, isEmpty);
-      },
-    );
+    test('a new game does not hide a matching game’s pin', () async {
+      local.games = {'ROUVY': 540493292, 'MyWhoosh': 501519789};
+      final saved = await find();
+      expect(saved!.games, {'ROUVY': 540493292});
+      expect(saved.shortcuts.pinnedIds, {540493292});
+      expect(queries, [_host]);
+    });
+
+    test('no matching games means no tablet query', () async {
+      local.games = {'MyWhoosh': 501519789};
+      expect(await find(), isNull);
+      expect(local.reads, 1);
+      expect(queries, isEmpty);
+    });
 
     test(
       'existing game shortcuts cannot substitute for a saved host',

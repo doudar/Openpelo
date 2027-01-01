@@ -1725,6 +1725,36 @@ class AppProvider with ChangeNotifier {
     }
   }
 
+  /// All selected games already have Moonlight pins. Clearing app data alone
+  /// leaves Android's enabled launcher aliases behind, so remove only our
+  /// verified icon helper for the same user that owns those aliases.
+  Future<void> removeStreamIcons(DeviceModel target) async {
+    _checkStreamTarget(target);
+    if (isBusy) throw StateError('Wait for the current device operation.');
+    _setBusy(true);
+    try {
+      if (!await MoonlightShortcuts.hasCurrentHelper(
+        _adbService,
+        target.serial,
+      )) {
+        throw StateError(
+          'Could not verify OpenPelo Streams. Remove its icons manually on the tablet.',
+        );
+      }
+      _checkStreamTarget(target);
+      final result = await _adbService.uninstallPackageUser0(
+        target.serial,
+        MoonlightShortcuts.package,
+      );
+      if (result.trim() != 'Success') {
+        throw StateError('Could not remove the old stream icons. Try again.');
+      }
+      _onLog('Removed the OpenPelo Streams app drawer icons.', 'info');
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   Future<void> _installStreamHelper(DeviceModel target) async {
     final temp = await _localPackages.stagingDirectory();
     try {
@@ -2960,15 +2990,23 @@ class AppProvider with ChangeNotifier {
   }
 
   /// Reveals [path] in the host file browser, defaulting to the save location.
-  void openSaveLocation({String? path}) {
+  Future<void> openSaveLocation({String? path}) async {
     final target = path ?? _saveLocation;
     if (target == null || target.isEmpty) return;
+    if (!Platform.isWindows && !Platform.isMacOS && !Platform.isLinux) {
+      _onLog('Opening a save folder requires desktop OpenPelo.', 'error');
+      return;
+    }
     final opener = Platform.isWindows
         ? 'explorer'
         : Platform.isMacOS
         ? 'open'
         : 'xdg-open';
-    Process.run(opener, [target]);
+    try {
+      await Process.run(opener, [target]);
+    } on ProcessException catch (error) {
+      _onLog('Could not open the save folder: $error', 'error');
+    }
   }
 
   @override

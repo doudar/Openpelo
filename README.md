@@ -360,6 +360,7 @@ not capture system audio or microphone audio.
 | **Screenshot** | Save a PNG picture of the device display to the save folder. The filename includes the date and time. |
 | **Remote Control** | Open the live remote-screen viewer. It defaults to 1280 pixels at 30 fps. Use Tutorial mode for 1920 pixels at 30 fps when the device and connection can sustain it. |
 | **Record MP4 / Stop** (inside Remote Control) | Save the live H.264 stream as a video-only MP4 file in the save folder. Keep the device connected until recording stops. |
+| **Export MP4** (Android) | After stopping the recording, choose where to save a copy of the last video before closing Remote Control. |
 | **Record** (on the home screen) | Use the original Android screen-recording method without opening the viewer. Stop this recording before opening the live viewer. |
 
 OpenPelo falls back to a screenshot-based preview when live viewing is not
@@ -520,8 +521,10 @@ still see app drawer icons when Sunshine is offline.
 OpenPelo checks for existing icons before writing to the Peloton. **Update
 icons** changes the existing OpenPelo Streams icons in place. If Android
 reports a pinned Moonlight shortcut for the same computer and game, OpenPelo
-uses it by default. Select **Also show pinned games in the app drawer** if
-you use a launcher that doesn’t show those pins.
+uses it by default. If all selected games are pinned, **Remove drawer icons**
+removes the verified OpenPelo Streams helper and its old icons from the
+tablet. Your Moonlight pins and pairing stay in place. Select **Also show
+pinned games in the app drawer** to keep app drawer icons for those games.
 
 Tap a game icon in the tablet's app drawer to launch that stream. You can
 drag the icons onto your home screen. Keep the computer awake with Sunshine

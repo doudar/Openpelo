@@ -68,8 +68,8 @@ store passwords. Keep signing material out of version control.
 ./tool/stream_icons/build.ps1 -Keystore /path/to/streams.jks
 ```
 
-Update `streamIconsSha256` in `lib/providers/app_provider.dart` with the
-lowercase hash printed by the build. Run `flutter test test/stream_icons_test.dart
+Update `MoonlightShortcuts.helperSha256` in `lib/services/moonlight_shortcuts.dart`
+with the lowercase hash printed by the build. Run `flutter test test/stream_icons_test.dart
 test/cycling_streams_dialog_test.dart` to check the bundled asset and setup flow.
 
 The initial bundled helper has a one-time signing key. Reconfiguring the same

@@ -76,6 +76,7 @@ class _Adb extends AdbService {
   void Function()? onHash;
   String reply = 'Broadcast completed: result=1, data="OPENPELO_CONFIGURED"';
   String installResult = 'Success';
+  String uninstallResult = 'Success\r\n';
   void Function()? onInstall;
   File? staged;
 
@@ -91,6 +92,15 @@ class _Adb extends AdbService {
     actions.add('install $serial ${file.uri.pathSegments.last}');
     onInstall?.call();
     return installResult;
+  }
+
+  @override
+  Future<String> uninstallPackageUser0(
+    String serial,
+    String packageName,
+  ) async {
+    actions.add('uninstall --user 0 $serial $packageName');
+    return uninstallResult;
   }
 
   @override
@@ -365,6 +375,38 @@ void main() {
       },
     );
   }
+
+  group('removeStreamIcons', () {
+    const remove = 'uninstall --user 0 bike $_package';
+    setUp(() => adb.packagePath = 'package:$_apk');
+
+    test('removes only the verified helper for the launcher user', () async {
+      await provider.removeStreamIcons(_bike);
+      expect(adb.actions, [_pathQuery, _hashQuery, remove]);
+      expect(provider.isBusy, isFalse);
+    });
+
+    test('never removes or replaces an unverified helper', () async {
+      adb.digest = '0' * 64;
+      await expectLater(provider.removeStreamIcons(_bike), throwsStateError);
+      expect(adb.actions, [_pathQuery, _hashQuery]);
+      expect(provider.isBusy, isFalse);
+    });
+
+    test('changing the target during verification cancels removal', () async {
+      adb.onHash = () => provider.selectedDevice = null;
+      await expectLater(provider.removeStreamIcons(_bike), throwsStateError);
+      expect(adb.actions, [_pathQuery, _hashQuery]);
+      expect(provider.isBusy, isFalse);
+    });
+
+    test('requires an explicit success from the package manager', () async {
+      adb.uninstallResult = 'Failure [DELETE_FAILED_INTERNAL_ERROR]';
+      await expectLater(provider.removeStreamIcons(_bike), throwsStateError);
+      expect(adb.actions, [_pathQuery, _hashQuery, remove]);
+      expect(provider.isBusy, isFalse);
+    });
+  });
 
   test('invalid hosts, app names and IDs never reach ADB', () async {
     for (final (uuid, games) in [
