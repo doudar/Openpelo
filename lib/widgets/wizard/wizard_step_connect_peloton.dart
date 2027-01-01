@@ -9,6 +9,7 @@ import '../../providers/app_provider.dart';
 import '../../screens/wireless_connect_screen.dart';
 import '../../services/usb_diagnostics.dart';
 import '../../theme/app_theme.dart';
+import 'wizard_device_notice.dart';
 import 'wizard_media_card.dart';
 
 class WizardStepConnectPeloton extends StatefulWidget {
@@ -57,6 +58,7 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
     final currentSerial = provider.selectedDevice?.serial;
     if (currentSerial != _lastObservedSerial) {
       _lastObservedSerial = currentSerial;
+      _diagnostics = null;
       if (!_isAndroid && provider.selectedDevice?.transport != 'wifi') {
         unawaited(_runDiagnostics());
       }
@@ -73,12 +75,14 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
     if (_isAndroid || _checking || !mounted) return;
     final provider = context.read<AppProvider>();
     if (provider.selectedDevice?.transport == 'wifi') return;
+    final serial = provider.selectedDevice?.serial;
+    bool current() => mounted && provider.selectedDevice?.serial == serial;
     setState(() => _checking = true);
     try {
       final result = await provider.inspectWizardUsbConnection();
-      if (mounted) setState(() => _diagnostics = result);
+      if (current()) setState(() => _diagnostics = result);
     } catch (_) {
-      if (mounted) {
+      if (current()) {
         setState(
           () => _diagnostics = UsbDiagnostics(
             UsbDetection.unavailable,
@@ -88,7 +92,11 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
         );
       }
     } finally {
-      if (mounted) setState(() => _checking = false);
+      if (mounted) {
+        setState(() => _checking = false);
+        // The selection changed during the check, so its result was dropped.
+        if (!current()) unawaited(_runDiagnostics());
+      }
     }
   }
 
@@ -126,6 +134,12 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
                       ),
                     ),
                     const SizedBox(height: 16),
+
+                    if (selectedDevice != null &&
+                        !selectedDevice.isPeloton) ...[
+                      WizardDeviceNotice(device: selectedDevice),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Live Connection Checklist Card (placed high so status feedback is always visible)
                     _buildLiveChecklistCard(context, provider, selectedDevice),
@@ -562,11 +576,17 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
         title: 'USB device detected',
         detail: usbConfirmed
             ? 'Computer sees the tablet over USB.'
-            : usb == UsbDetection.unavailable && adb == null
+            : result == null
             ? 'Checking USB connection…'
+            : usb == UsbDetection.unavailable && adb == UsbAdbState.unavailable
+            ? 'Could not check the USB connection. Trying again.'
             : 'Waiting for tablet over USB. Check port and data-transfer cable.',
         good: usbConfirmed,
-        attention: result != null && !usbConfirmed,
+        attention:
+            result != null &&
+            !usbConfirmed &&
+            !(usb == UsbDetection.unavailable &&
+                adb == UsbAdbState.unavailable),
       ),
       _ChecklistStageTile(
         number: '2',
@@ -575,6 +595,10 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
             ? 'ADB sees the tablet over USB.'
             : adb == UsbAdbState.unconfirmed
             ? 'USB ADB device detected; confirm target tablet.'
+            : adb == null
+            ? 'Checking ADB…'
+            : adb == UsbAdbState.unavailable
+            ? 'Could not check ADB. Trying again. If this continues, export the ADB activity below.'
             : 'ADB does not list the tablet yet. Ensure USB debugging is ON.',
         good: adbAvailable,
         attention: usbConfirmed && !adbAvailable,

@@ -41,7 +41,8 @@ class _GuidedSetupWizardScreenState extends State<GuidedSetupWizardScreen> {
     super.initState();
     _showingWelcome = widget.isFirstLaunchFlow;
     final provider = context.read<AppProvider>();
-    if (!widget.isFirstLaunchFlow && provider.selectedDevice != null) {
+    if (!widget.isFirstLaunchFlow &&
+        provider.selectedDevice?.isPeloton == true) {
       // Smart re-entry from HomeScreen: jump straight to Step 3 when connected.
       _currentStep = 3;
     }
@@ -171,7 +172,6 @@ class _GuidedSetupWizardScreenState extends State<GuidedSetupWizardScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
-    final colorScheme = Theme.of(context).colorScheme;
 
     return PopScope(
       canPop:
@@ -192,12 +192,6 @@ class _GuidedSetupWizardScreenState extends State<GuidedSetupWizardScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 child: OutlinedButton.icon(
                   onPressed: _handleExitRequest,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colorScheme.onPrimary,
-                    side: BorderSide(
-                      color: colorScheme.onPrimary.withValues(alpha: 0.45),
-                    ),
-                  ),
                   icon: const Icon(Icons.home_outlined, size: 18),
                   label: const Text('Exit to Main Screen'),
                 ),

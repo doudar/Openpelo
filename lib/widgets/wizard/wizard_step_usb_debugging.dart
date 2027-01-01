@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../providers/app_provider.dart';
 import '../../theme/app_theme.dart';
+import 'wizard_device_notice.dart';
 import 'wizard_media_card.dart';
 
 class WizardStepUsbDebugging extends StatelessWidget {
@@ -39,7 +40,11 @@ class WizardStepUsbDebugging extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (connectedDevice != null) ...[
+                    if (connectedDevice != null &&
+                        !connectedDevice.isPeloton) ...[
+                      WizardDeviceNotice(device: connectedDevice),
+                      const SizedBox(height: 16),
+                    ] else if (connectedDevice != null) ...[
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,

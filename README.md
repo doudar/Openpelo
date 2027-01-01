@@ -588,10 +588,34 @@ permissions and examples.
 | Wi-Fi connection fails on macOS | Allow OpenPelo under **System Settings → Privacy & Security → Local Network**, then retry. The permission covers device discovery, wireless connections, and remote viewing. |
 | A remembered WiFi device stops reconnecting | Check the network and tablet IP. After a reboot, try **New Wi-Fi → Pair using USB** again or turn Wireless debugging back on if available. |
 | An APK will not install | Check **ADB activity** for the reason. Make sure the app supports your device and Android version. If you see **Signature Mismatch**, read the reinstall prompt before continuing. |
+| OpenPelo says the device blocked an APK because of its signing key | The tablet's firmware refused the app. See [Blocked installs on Android 7](#blocked-installs-on-android-7). |
 | Grupetto finds HeartCast but shows no heart rate | Try connecting in Grupetto’s **Sensors** menu and enabling **Reconnect by name**. If you previously paired HeartCast in Android, an old pairing may interfere. See this [Bike+ troubleshooting example](https://github.com/jimbasilio/peloton-bike-plus-guide/blob/main/AGENT_PLAYBOOK.md#3-fixing-heartcast-iphone--apple-watch-ble-hr-not-connecting-to-grupetto) before changing pairings. |
 | A file or setting cannot be accessed | Some system folders and settings are protected by Android. Check **ADB activity** for details. |
 | Video is black in Remote Control or a recording, but menus show | Look at the tablet's own screen. Some streaming apps block screen capture while playing normally on the tablet. OpenPelo can't show or record that video. |
 | Capture controls are missing from view | Scroll the home page to **Downloads & Media**, or enlarge the window. |
+
+### Blocked installs on Android 7
+
+Some Peloton tablets running Android 7 refuse apps whose signing key isn't
+allowed. The device log shows `keys mismatch. install denied`. Trying the same
+APK again or using another install method doesn't help, and other apps are
+likely to be blocked too. OpenPelo can detect this refusal on Windows, macOS
+and Linux, but can't bypass it. See
+[issue #55](https://github.com/doudar/Openpelo/issues/55) for details.
+
+Two riders [reported installing some apps](https://github.com/doudar/Openpelo/issues/22)
+after a factory reset. We haven't confirmed this, and later Peloton updates may
+have changed it.
+
+> **Warning:** A factory reset erases the tablet, including apps you added.
+> If installs are still blocked afterwards, you may not be able to put those
+> apps back.
+
+1. Factory reset the tablet.
+2. Connect it over USB and approve the computer.
+3. Connect to WiFi and install the first Peloton update.
+4. Finish the setup wizard.
+5. Install your apps with OpenPelo before the next Peloton update.
 
 ## For contributors
 

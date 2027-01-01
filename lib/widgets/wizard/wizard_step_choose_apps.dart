@@ -8,6 +8,7 @@ import '../../models/installed_app_model.dart';
 import '../../providers/app_provider.dart';
 import '../../services/app_categories.dart';
 import '../../theme/app_theme.dart';
+import 'wizard_device_notice.dart';
 
 /// Holds reload-safe Step 3 selection and cached catalog state for a single
 /// device identity (`device.identityKey ?? device.serial`).
@@ -257,14 +258,19 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
           provider.hasInstalledAppInfo &&
           state.launcherCheckDone) {
         state.initialPreselectionApplied = true;
-        if (!state.userModifiedSelections) {
+        if (!state.userModifiedSelections &&
+            provider.catalogDevice?.isPeloton == true) {
           for (final spec in wizardCategorySpecs) {
             final (:recommended, additional: _) = wizardCategoryApps(
               state.cachedAvailableApps.values,
               spec.category,
             );
             if (spec.isSingleSelect) {
-              if (!state.hasExistingCustomLauncher && recommended.isNotEmpty) {
+              // Every tablet has a Home app, so an empty list means the check
+              // failed and a custom launcher could have been missed.
+              if (!state.hasExistingCustomLauncher &&
+                  state.detectedLaunchers.isNotEmpty &&
+                  recommended.isNotEmpty) {
                 final launcher = recommended.first;
                 final installed =
                     state.cachedInstalledApps[launcher.catalogKey];
@@ -441,6 +447,10 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (!target.isPeloton) ...[
+                      WizardDeviceNotice(device: target),
+                      const SizedBox(height: 16),
+                    ],
                     Wrap(
                       spacing: 12,
                       runSpacing: 8,
@@ -458,7 +468,9 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Recommended essentials not yet on ${target.name ?? target.serial} are pre-selected. Unchecking never uninstalls existing apps.',
+                              target.isPeloton
+                                  ? 'Recommended essentials not yet on ${target.name ?? target.serial} are pre-selected. Unchecking never uninstalls existing apps.'
+                                  : 'Nothing is pre-selected for ${target.name ?? target.serial}. Unchecking never uninstalls existing apps.',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
                               ),
@@ -792,6 +804,9 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
               _LauncherNoneOptionTile(
                 selected: _state.selectedLauncherAppName == null,
                 hasExistingCustomLauncher: _state.hasExistingCustomLauncher,
+                launcherCheckFailed:
+                    _state.launcherCheckDone &&
+                    _state.detectedLaunchers.isEmpty,
                 onTap: () {
                   setState(() {
                     _state.userModifiedSelections = true;
@@ -939,11 +954,13 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
 class _LauncherNoneOptionTile extends StatelessWidget {
   final bool selected;
   final bool hasExistingCustomLauncher;
+  final bool launcherCheckFailed;
   final VoidCallback onTap;
 
   const _LauncherNoneOptionTile({
     required this.selected,
     required this.hasExistingCustomLauncher,
+    required this.launcherCheckFailed,
     required this.onTap,
   });
 
@@ -967,7 +984,9 @@ class _LauncherNoneOptionTile extends StatelessWidget {
                 selected
                     ? Icons.radio_button_checked
                     : Icons.radio_button_unchecked,
-                color: selected ? colorScheme.primary : colorScheme.outline,
+                color: selected
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -983,6 +1002,8 @@ class _LauncherNoneOptionTile extends StatelessWidget {
                     Text(
                       hasExistingCustomLauncher
                           ? 'A custom third-party launcher is already installed on your tablet.'
+                          : launcherCheckFailed
+                          ? 'OpenPelo could not check your current launcher, so none is pre-selected.'
                           : 'Do not install a new home screen launcher right now.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
@@ -1038,7 +1059,7 @@ class _WizardAppSelectionRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Icon(
           selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-          color: selected ? colorScheme.primary : colorScheme.outline,
+          color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
         ),
       );
     } else {

@@ -15,6 +15,7 @@ import '../models/device_file_model.dart';
 import '../models/installed_app_model.dart';
 import 'device_file_parser.dart';
 import 'device_resources_parser.dart';
+import 'install_refusal.dart';
 import 'package_versions.dart';
 
 class AdbService {
@@ -183,7 +184,9 @@ class AdbService {
       onLog("\$ adb ${_argsForLog(args).join(' ')}", 'command');
     }
     try {
-      final result = timeout == null
+      final result = _installProcesses.containsKey(args)
+          ? await _runInstallProcess(args)
+          : timeout == null
           ? await Process.run(_adbPath!, args)
           : await _runTimedCommand(args, timeout);
       if (logOutput && result.stdout.toString().isNotEmpty) {
@@ -233,6 +236,93 @@ class AdbService {
     if (_adbPath == null) throw StateError('ADB not found');
     onLog("\$ adb ${_argsForLog(args).join(' ')}", 'command');
     return Process.start(_adbPath!, args);
+  }
+
+  // Running installs by their argument list, so a refused one can be stopped.
+  final _installProcesses = Map<List<String>, Process?>.identity();
+
+  /// How often to check the device log while an install is running.
+  Duration installCheckInterval = const Duration(seconds: 2);
+  Duration slowInstallNotice = const Duration(minutes: 2);
+
+  Future<ProcessResult> _runInstallProcess(List<String> args) async {
+    final process = await Process.start(_adbPath!, args);
+    _installProcesses[args] = process;
+    const decoder = Utf8Decoder(allowMalformed: true);
+    final (code, stdout, stderr) = await (
+      process.exitCode,
+      process.stdout.transform(decoder).join(),
+      process.stderr.transform(decoder).join(),
+    ).wait;
+    return ProcessResult(process.pid, code, stdout, stderr);
+  }
+
+  /// The refusals in the device log, or null if it can't be read.
+  Future<Set<String>?> _readInstallRefusals(String serial) async {
+    try {
+      final log = await runAdbCommand(
+        ['-s', serial, 'shell', installRefusalLogCommand],
+        allowFailure: true,
+        timeout: const Duration(seconds: 30),
+        logOutput: false,
+      );
+      return log.exitCode == 0 ? installRefusals(log.stdout.toString()) : null;
+    } catch (_) {
+      // The log is only a hint. Keep waiting for the install itself.
+      return null;
+    }
+  }
+
+  /// Runs an install command, but gives up if the device log shows that its
+  /// firmware refused the APK. Such devices never answer ADB, which would
+  /// otherwise wait forever.
+  Future<ProcessResult> _runInstall(String serial, List<String> args) async {
+    if (isMobile) return runAdbCommand(args, allowFailure: true);
+
+    // Refusals of earlier installs. If this read fails, the first one that
+    // works is used, so an old refusal can never stop this install.
+    var earlier = await _readInstallRefusals(serial);
+    final clock = Stopwatch()..start();
+    final refused = Completer<ProcessResult>();
+    var checking = false;
+    var seen = false;
+    var noticed = false;
+    Future<void> check() async {
+      if (!noticed && clock.elapsed >= slowInstallNotice) {
+        noticed = true;
+        onLog('Still waiting for the device to finish installing.', 'info');
+      }
+      if (checking || refused.isCompleted) return;
+      checking = true;
+      final refusals = await _readInstallRefusals(serial);
+      checking = false;
+      if (refusals == null) return;
+      final known = earlier ??= refusals;
+      if (refusals.difference(known).isEmpty) return;
+      // Wait one more check in case ADB is about to report the reason.
+      if (seen && !refused.isCompleted) {
+        refused.complete(ProcessResult(0, 1, '', installRefusedMessage));
+      }
+      seen = true;
+    }
+
+    _installProcesses[args] = null;
+    final timer = Timer.periodic(
+      installCheckInterval,
+      (_) => unawaited(check()),
+    );
+    try {
+      final result = await Future.any([
+        runAdbCommand(args, allowFailure: true),
+        refused.future,
+      ]);
+      // Stop only this client command, never the shared ADB server.
+      if (refused.isCompleted) _installProcesses[args]?.kill();
+      return result;
+    } finally {
+      timer.cancel();
+      _installProcesses.remove(args);
+    }
   }
 
   Future<ProcessResult> _runTimedCommand(
@@ -586,13 +676,13 @@ class AdbService {
     if (!supportsSplitInstalls) {
       return 'Split APK installation requires a desktop or Android host.';
     }
-    final result = await runAdbCommand([
+    final result = await _runInstall(serial, [
       '-s',
       serial,
       'install-multiple',
       '-r',
       ...apkPaths,
-    ], allowFailure: true);
+    ]);
     return _installResult(result);
   }
 
@@ -613,6 +703,14 @@ class AdbService {
     }
     return output;
   }
+
+  // Older package managers reject some flags, so drop them one at a time.
+  static const _installAttempts = [
+    ['-r', '-d', '-g', '-t'],
+    ['-r', '-g', '-t'],
+    ['-r', '-t'],
+    ['-r'],
+  ];
 
   Future<String> installApk(String serial, String apkPath) async {
     if (_usesDartClient) {
@@ -635,25 +733,18 @@ class AdbService {
       }
     }
 
-    final installAttempts = <List<String>>[
-      ['-r', '-d', '-g', '-t'],
-      ['-r', '-g', '-t'],
-      ['-r', '-t'],
-      ['-r'],
-    ];
-
     var nonStreaming = false;
     var attempt = 0;
     while (true) {
-      final flags = installAttempts[attempt];
-      final result = await runAdbCommand([
+      final flags = _installAttempts[attempt];
+      final result = await _runInstall(serial, [
         '-s',
         serial,
         'install',
         if (nonStreaming) '--no-streaming',
         ...flags,
         apkPath,
-      ], allowFailure: true);
+      ]);
       final output = _installResult(result);
 
       if (nonStreaming) {
@@ -676,7 +767,7 @@ class AdbService {
       final unsupportedOption = _unsupportedInstallOption(output);
       if (unsupportedOption == null ||
           !flags.contains(unsupportedOption) ||
-          attempt + 1 == installAttempts.length) {
+          attempt + 1 == _installAttempts.length) {
         return output;
       }
 
@@ -686,6 +777,165 @@ class AdbService {
       );
       attempt++;
     }
+  }
+
+  static const _remoteApkDir = '/data/local/tmp';
+  static final _remoteApkName = RegExp(r'^\.openpelo-install-(\d+)\.apk$');
+
+  /// Installs like [installApk], but copies the APK to the device first so the
+  /// transfer can be measured. `adb install` reports nothing until it exits.
+  ///
+  /// [onBytes] receives the size of the copy so far, and [onCopied] whether the
+  /// copy completed. Neither is called on mobile hosts, which can't measure it.
+  Future<String> installApkWithProgress(
+    String serial,
+    String apkPath, {
+    required void Function(int bytes) onBytes,
+    required void Function(bool success) onCopied,
+    Duration sampleInterval = const Duration(milliseconds: 500),
+  }) async {
+    if (isMobile) return installApk(serial, apkPath);
+
+    await _removeStaleApks(serial);
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final remotePath = '$_remoteApkDir/.openpelo-install-$stamp.apk';
+    String? output;
+    try {
+      onBytes(0);
+      final copied = await _pushWithProgress(
+        serial,
+        apkPath,
+        remotePath,
+        onBytes,
+        sampleInterval,
+      );
+      onCopied(copied);
+      if (copied) output = await _installRemoteApk(serial, remotePath);
+    } finally {
+      await _removeRemoteApk(serial, remotePath);
+    }
+
+    // Streaming needs no temporary copy, so it can work when space is short.
+    if (output == null ||
+        output.contains('INSTALL_FAILED_INSUFFICIENT_STORAGE')) {
+      onLog(
+        'Could not install from a temporary copy. Retrying with adb install.',
+        'info',
+      );
+      return installApk(serial, apkPath);
+    }
+    return output;
+  }
+
+  Future<bool> _pushWithProgress(
+    String serial,
+    String localPath,
+    String remotePath,
+    void Function(int bytes) onBytes,
+    Duration sampleInterval,
+  ) async {
+    var copying = true;
+    Future<void> sample() async {
+      while (true) {
+        await Future<void>.delayed(sampleInterval);
+        if (!copying) return;
+        try {
+          final stat = await runAdbCommand(
+            ['-s', serial, 'shell', 'stat', '-c', '%s', remotePath],
+            allowFailure: true,
+            timeout: const Duration(seconds: 30),
+            logOutput: false,
+          );
+          final bytes = int.tryParse(stat.stdout.toString().trim());
+          if (copying && bytes != null) onBytes(bytes);
+        } catch (_) {
+          // A missed sample only delays the progress display.
+        }
+      }
+    }
+
+    unawaited(sample());
+    try {
+      final result = await runAdbCommand([
+        '-s',
+        serial,
+        'push',
+        localPath,
+        remotePath,
+      ], allowFailure: true);
+      return result.exitCode == 0;
+    } finally {
+      copying = false;
+    }
+  }
+
+  Future<String> _installRemoteApk(String serial, String remotePath) async {
+    for (var attempt = 0; ; attempt++) {
+      final flags = _installAttempts[attempt];
+      final output = _installResult(
+        await _runInstall(serial, [
+          '-s',
+          serial,
+          'shell',
+          'pm',
+          'install',
+          ...flags,
+          remotePath,
+        ]),
+      );
+      final unsupportedOption = _unsupportedInstallOption(output);
+      if (output == 'Success' ||
+          unsupportedOption == null ||
+          !flags.contains(unsupportedOption) ||
+          attempt + 1 == _installAttempts.length) {
+        return output;
+      }
+      onLog(
+        'Device package manager does not support install option '
+            '$unsupportedOption; retrying with older-device flags.',
+        'info',
+      );
+    }
+  }
+
+  /// Removes copies left behind when OpenPelo or the connection stopped during
+  /// an install. Recent ones may belong to another OpenPelo, so they are kept.
+  Future<void> _removeStaleApks(String serial) async {
+    try {
+      final list = await runAdbCommand(
+        ['-s', serial, 'shell', 'ls', '-a', _remoteApkDir],
+        allowFailure: true,
+        timeout: const Duration(seconds: 15),
+        logOutput: false,
+      );
+      final cutoff = DateTime.now()
+          .subtract(const Duration(hours: 1))
+          .microsecondsSinceEpoch;
+      for (final name in list.stdout.toString().split(RegExp(r'\s+'))) {
+        final stamp = _remoteApkName.firstMatch(name)?.group(1);
+        final created = stamp == null ? null : int.tryParse(stamp);
+        if (created != null && created < cutoff) {
+          await _removeRemoteApk(serial, '$_remoteApkDir/$name');
+        }
+      }
+    } catch (_) {
+      // Leftover copies only waste space. Continue with the install.
+    }
+  }
+
+  Future<void> _removeRemoteApk(String serial, String remotePath) async {
+    try {
+      final result = await runAdbCommand(
+        ['-s', serial, 'shell', 'rm', '-f', remotePath],
+        allowFailure: true,
+        timeout: const Duration(seconds: 15),
+        logOutput: false,
+      );
+      if (result.exitCode == 0) return;
+    } catch (_) {
+      // Report cleanup below without hiding the install result.
+    }
+    onLog('Could not remove the temporary APK at $remotePath.', 'error');
   }
 
   bool _isUnexplainedStreamedInstallFailure(String output, String apkPath) {

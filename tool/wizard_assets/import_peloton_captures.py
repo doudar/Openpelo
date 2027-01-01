@@ -17,6 +17,7 @@ import argparse
 import json
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from PIL import Image
 
@@ -124,28 +125,31 @@ def main() -> None:
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"{args.slot}.webp"
-    output_path = OUT_DIR / filename
     kind, description = VALID_SLOTS[args.slot]
 
-    ext = args.input.suffix.lower()
-    quality = args.quality
-    if ext in {".mp4", ".mov", ".mkv", ".webm"}:
-        encode_video_to_webp(args.input, output_path, args.start, args.duration, args.width, args.fps, quality)
-        while output_path.stat().st_size > MAX_SLOT_BYTES and quality > 40:
-            quality -= 10
+    # Keep the bundled capture until its replacement is encoded and small enough.
+    with tempfile.TemporaryDirectory(dir=OUT_DIR) as staging:
+        output_path = Path(staging) / filename
+        ext = args.input.suffix.lower()
+        quality = args.quality
+        if ext in {".mp4", ".mov", ".mkv", ".webm"}:
             encode_video_to_webp(args.input, output_path, args.start, args.duration, args.width, args.fps, quality)
-    else:
-        encode_image_to_webp(args.input, output_path, args.width, quality)
-        while output_path.stat().st_size > MAX_SLOT_BYTES and quality > 40:
-            quality -= 10
+            while output_path.stat().st_size > MAX_SLOT_BYTES and quality > 40:
+                quality -= 10
+                encode_video_to_webp(args.input, output_path, args.start, args.duration, args.width, args.fps, quality)
+        else:
             encode_image_to_webp(args.input, output_path, args.width, quality)
+            while output_path.stat().st_size > MAX_SLOT_BYTES and quality > 40:
+                quality -= 10
+                encode_image_to_webp(args.input, output_path, args.width, quality)
 
-    size_bytes = output_path.stat().st_size
-    if size_bytes > MAX_SLOT_BYTES:
-        raise SystemExit(
-            f"Encoded {filename} is {size_bytes / 1024:.1f} KB, exceeding the 800 KB per-capture budget. "
-            "Trim duration or lower --width / --fps."
-        )
+        size_bytes = output_path.stat().st_size
+        if size_bytes > MAX_SLOT_BYTES:
+            raise SystemExit(
+                f"Encoded {filename} is {size_bytes / 1024:.1f} KB, exceeding the 800 KB per-capture budget. "
+                "Trim duration or lower --width / --fps."
+            )
+        output_path.replace(OUT_DIR / filename)
 
     update_manifest(filename, kind, description, args.origin)
     print(f"Imported {filename} ({size_bytes / 1024:.1f} KB) as verified_capture.")

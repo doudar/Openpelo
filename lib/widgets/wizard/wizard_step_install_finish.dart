@@ -268,10 +268,10 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
       final ok = await provider.setDefaultLauncher(component);
       final after = await provider.getDefaultLauncherComponent();
       if (!mounted) return;
-      final verified = ok && (after == null || after == component);
+      final verified = ok && after == component;
       setState(() {
         if (verified) {
-          _session.defaultLauncherComponent = after ?? component;
+          _session.defaultLauncherComponent = component;
           _launcherFeedback = '$label is now set as your Default Home Screen.';
           _launcherFeedbackIsError = false;
         } else {
@@ -288,7 +288,11 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
   Future<void> _enableWirelessOverUsb() async {
     final provider = context.read<AppProvider>();
     final device = provider.selectedDevice;
-    if (device == null || device.transport != 'usb') return;
+    if (device == null ||
+        device.transport != 'usb' ||
+        !_session.belongsTo(device)) {
+      return;
+    }
 
     setState(() {
       _enablingWifi = true;
@@ -919,7 +923,10 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
-                onPressed: _enablingWifi || provider.isBusy
+                onPressed:
+                    _enablingWifi ||
+                        provider.isBusy ||
+                        !_session.belongsTo(provider.selectedDevice)
                     ? null
                     : _enableWirelessOverUsb,
                 icon: _enablingWifi
