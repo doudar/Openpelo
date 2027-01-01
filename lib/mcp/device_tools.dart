@@ -1,7 +1,71 @@
 part of 'openpelo_tools.dart';
 
 extension _DeviceTools on OpenPeloTools {
+  Future<PelotonRestorePlan> _restorePlan(void Function() check) async {
+    _require(app.selectedDevice!.isPeloton, 'Select a Peloton tablet.');
+    final plan = await app.readPelotonRestorePlan(app.selectedDevice!);
+    check();
+    _require(plan != null, 'Could not read the tablet or its snapshot.');
+    return plan!;
+  }
+
+  String _restoreId(PelotonRestoreItem item) =>
+      '${item.action.name}:${item.target}';
+
   void _device() {
+    _tool(
+      'peloton_changes',
+      'Compare built-in Peloton packages and the Home screen with the snapshot OpenPelo saved for this tablet. Saves a snapshot on this computer if none exists.',
+      (a, check) async {
+        final plan = await _restorePlan(check);
+        return {
+          'snapshot': plan.snapshot.readAt.toUtc().toIso8601String(),
+          'items': [
+            for (final item in plan.items)
+              {
+                'id': _restoreId(item),
+                'action': item.label,
+                // False means the snapshot already had it this way, which can
+                // be normal. Leave those alone unless Peloton isn't working.
+                'changedSinceSnapshot': item.changedSinceSnapshot,
+              },
+          ],
+        };
+      },
+    );
+    _tool(
+      'restore_peloton',
+      'Restore selected item IDs from peloton_changes. Prefer items with changedSinceSnapshot true.',
+      (a, check) async {
+        final ids = (a['items'] as List).cast<String>();
+        // Read again after approval, so an old list can't change the tablet.
+        final plan = await _restorePlan(check);
+        final items = [
+          for (final item in plan.items)
+            if (ids.contains(_restoreId(item))) item,
+        ];
+        _require(
+          items.length == ids.length,
+          'The tablet changed. Run peloton_changes again.',
+        );
+        final results = await app.restorePeloton(app.selectedDevice!, items);
+        if (results.length != items.length || results.containsValue(false)) {
+          throw _ToolError('Restore incomplete. ${jsonEncode(results)}');
+        }
+        return {'restored': results.keys.toList()};
+      },
+      fields: {
+        'items': JsonSchema.array(
+          items: JsonSchema.string(minLength: 1, maxLength: 600),
+          minItems: 1,
+          maxItems: 64,
+          uniqueItems: true,
+        ),
+      },
+      confirm:
+          'Restore these Peloton packages or the Home screen? Current settings for them are replaced.',
+      destructive: true,
+    );
     _tool(
       'device_report',
       'Read hardware, storage, launcher, Peloton service states and third-party versions and installers.',
