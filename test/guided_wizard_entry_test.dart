@@ -221,6 +221,12 @@ void main() {
         find.text('Step 1: Enable USB Debugging on Your Peloton'),
         findsOneWidget,
       );
+      // The exit label must stand out from the app bar.
+      final exit = tester.element(find.text('Exit to Main Screen'));
+      expect(
+        DefaultTextStyle.of(exit).style.color,
+        isNot(Theme.of(exit).appBarTheme.backgroundColor),
+      );
       await tester.tap(find.text('Exit to Main Screen'));
       await tester.pumpAndSettle();
 

@@ -76,6 +76,7 @@ class _Step4Adb extends AdbService {
   final failPackages = <String>{};
   final conflictPackages = <String>{};
   bool reachable = true;
+  bool readHome = true;
 
   @override
   Future<bool> isDeviceReachable(String serial) async => reachable;
@@ -147,7 +148,7 @@ class _Step4Adb extends AdbService {
 
   @override
   Future<String?> getDefaultLauncherComponent(String serial) async =>
-      defaultLauncher;
+      readHome ? defaultLauncher : null;
 
   @override
   Future<bool> setDefaultLauncher(String serial, String component) async {
@@ -961,7 +962,8 @@ void main() {
     tester.view.physicalSize = const Size(1100, 1400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    final provider = AppProvider(adbService: _Step4Adb());
+    final adb = _Step4Adb();
+    final provider = AppProvider(adbService: adb);
     addTearDown(provider.dispose);
     final bike = _usbBike();
     final other = _otherTablet();
@@ -1018,17 +1020,30 @@ void main() {
         )
         .enabled;
     const home = 'Set Lawnchair as Default Home Screen';
+    const wifi = 'Enable Wi-Fi ADB over USB';
 
     await show();
     expect(find.textContaining('A different tablet is selected'), findsOne);
     expect(enabled('Retry'), isFalse);
     expect(enabled(home), isFalse);
+    expect(enabled(wifi), isFalse);
 
     provider.selectedDevice = bike;
     await show();
     expect(find.textContaining('A different tablet is selected'), findsNothing);
     expect(enabled('Retry'), isTrue);
     expect(enabled(home), isTrue);
+    expect(enabled(wifi), isTrue);
+
+    // Without a readback, the change is not reported as done.
+    adb.readHome = false;
+    await tester.tap(find.text(home));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not verify Lawnchair'), findsOneWidget);
+    expect(
+      session.defaultLauncherComponent,
+      isNot(startsWith('app.lawnchair')),
+    );
   });
 }
 

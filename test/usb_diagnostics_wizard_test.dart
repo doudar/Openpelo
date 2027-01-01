@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -63,6 +64,18 @@ class _Step2DesktopProvider extends AppProvider {
   Future<UsbDiagnostics> inspectWizardUsbConnection() async {
     inspectCalls++;
     return diagnostics;
+  }
+}
+
+class _PendingCheckProvider extends AppProvider {
+  _PendingCheckProvider() : super(adbService: _RecordingAdb());
+
+  final checks = <Completer<UsbDiagnostics>>[];
+
+  @override
+  Future<UsbDiagnostics> inspectWizardUsbConnection() {
+    checks.add(Completer());
+    return checks.last.future;
   }
 }
 
@@ -294,5 +307,68 @@ GENERIC_FITNESS_TAB device usb:1-4 transport_id:8
     await tester.tap(find.textContaining('Peloton B').last);
     await tester.pumpAndSettle();
     expect(provider.selectedDevice?.serial, 'BIKE_B');
+  });
+
+  Future<void> showStep2(WidgetTester tester, AppProvider provider) =>
+      tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: provider,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Scaffold(
+              body: WizardStepConnectPeloton(
+                isAndroidOverride: false,
+                onBack: () {},
+                onNext: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+  testWidgets('a failed ADB check is not blamed on the tablet', (tester) async {
+    final provider = _Step2DesktopProvider(
+      const UsbDiagnostics(
+        UsbDetection.confirmed,
+        UsbAdbState.unavailable,
+        isWindows: false,
+      ),
+    );
+    addTearDown(provider.dispose);
+    await showStep2(tester, provider);
+    await tester.pump();
+    expect(find.textContaining('Could not check ADB'), findsOneWidget);
+    expect(find.textContaining('Ensure USB debugging is ON'), findsNothing);
+  });
+
+  testWidgets('a check from before an unplug is dropped', (tester) async {
+    final provider = _PendingCheckProvider();
+    addTearDown(provider.dispose);
+    final bike = DeviceModel(
+      serial: 'BIKE',
+      status: 'device',
+      transport: 'usb',
+      name: 'Peloton',
+      manufacturer: 'Peloton',
+    );
+    provider.devices = [bike];
+    provider.selectedDevice = bike;
+    await showStep2(tester, provider);
+    await tester.pump();
+    provider.devices = [];
+    provider.selectedDevice = null;
+    provider.notifyListeners();
+    await tester.pump();
+    provider.checks.first.complete(
+      const UsbDiagnostics(
+        UsbDetection.confirmed,
+        UsbAdbState.connected,
+        isWindows: false,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Connected and ready.'), findsNothing);
+    expect(provider.checks, hasLength(2));
   });
 }

@@ -264,7 +264,11 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
               spec.category,
             );
             if (spec.isSingleSelect) {
-              if (!state.hasExistingCustomLauncher && recommended.isNotEmpty) {
+              // Every tablet has a Home app, so an empty list means the check
+              // failed and a custom launcher could have been missed.
+              if (!state.hasExistingCustomLauncher &&
+                  state.detectedLaunchers.isNotEmpty &&
+                  recommended.isNotEmpty) {
                 final launcher = recommended.first;
                 final installed =
                     state.cachedInstalledApps[launcher.catalogKey];

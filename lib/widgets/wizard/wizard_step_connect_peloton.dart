@@ -57,6 +57,7 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
     final currentSerial = provider.selectedDevice?.serial;
     if (currentSerial != _lastObservedSerial) {
       _lastObservedSerial = currentSerial;
+      _diagnostics = null;
       if (!_isAndroid && provider.selectedDevice?.transport != 'wifi') {
         unawaited(_runDiagnostics());
       }
@@ -73,12 +74,14 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
     if (_isAndroid || _checking || !mounted) return;
     final provider = context.read<AppProvider>();
     if (provider.selectedDevice?.transport == 'wifi') return;
+    final serial = provider.selectedDevice?.serial;
+    bool current() => mounted && provider.selectedDevice?.serial == serial;
     setState(() => _checking = true);
     try {
       final result = await provider.inspectWizardUsbConnection();
-      if (mounted) setState(() => _diagnostics = result);
+      if (current()) setState(() => _diagnostics = result);
     } catch (_) {
-      if (mounted) {
+      if (current()) {
         setState(
           () => _diagnostics = UsbDiagnostics(
             UsbDetection.unavailable,
@@ -88,7 +91,11 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
         );
       }
     } finally {
-      if (mounted) setState(() => _checking = false);
+      if (mounted) {
+        setState(() => _checking = false);
+        // The selection changed during the check, so its result was dropped.
+        if (!current()) unawaited(_runDiagnostics());
+      }
     }
   }
 
@@ -575,6 +582,10 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
             ? 'ADB sees the tablet over USB.'
             : adb == UsbAdbState.unconfirmed
             ? 'USB ADB device detected; confirm target tablet.'
+            : adb == null
+            ? 'Checking ADB…'
+            : adb == UsbAdbState.unavailable
+            ? 'Could not check ADB. Trying again. If this continues, export the ADB activity below.'
             : 'ADB does not list the tablet yet. Ensure USB debugging is ON.',
         good: adbAvailable,
         attention: usbConfirmed && !adbAvailable,

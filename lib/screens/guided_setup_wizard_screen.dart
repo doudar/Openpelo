@@ -171,7 +171,6 @@ class _GuidedSetupWizardScreenState extends State<GuidedSetupWizardScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
-    final colorScheme = Theme.of(context).colorScheme;
 
     return PopScope(
       canPop:
@@ -192,12 +191,6 @@ class _GuidedSetupWizardScreenState extends State<GuidedSetupWizardScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 child: OutlinedButton.icon(
                   onPressed: _handleExitRequest,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colorScheme.onPrimary,
-                    side: BorderSide(
-                      color: colorScheme.onPrimary.withValues(alpha: 0.45),
-                    ),
-                  ),
                   icon: const Icon(Icons.home_outlined, size: 18),
                   label: const Text('Exit to Main Screen'),
                 ),

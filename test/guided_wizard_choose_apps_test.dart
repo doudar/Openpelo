@@ -554,6 +554,37 @@ void main() {
       expect(find.text('Step 4: Install & Quick Setup'), findsNothing);
     },
   );
+
+  testWidgets('a failed launcher check does not pick a launcher', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1100, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final catalog = _sampleCatalog();
+    final provider = AppProvider(
+      adbService: _ChooseAppsAdb()..launchers = [],
+      configService: _TestConfigService(catalog),
+    );
+    addTearDown(provider.dispose);
+    final bike = _bike();
+    provider.devices = [bike];
+    provider.selectedDevice = bike;
+    provider.availableApps = Map.of(catalog);
+    await provider.refreshInstalledApps();
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>.value(
+        value: provider,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const GuidedSetupWizardScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('3 apps selected'), findsOneWidget);
+    expect(find.widgetWithText(Chip, 'Bike Studio'), findsNothing);
+  });
 }
 
 class _CatalogRetryProvider extends AppProvider {
