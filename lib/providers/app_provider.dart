@@ -2445,11 +2445,14 @@ class AppProvider with ChangeNotifier {
 
       // Filter logic from python script:
       // 'peloton' in name AND not 'affernet' AND not 'input' AND not 'sensor'
+      // com.onepeloton.location is the tablet's network location source. Apps
+      // such as Hulu can't find the tablet without it.
       final pelotonPackages = allPackages.where((pkg) {
         final lower = pkg.toLowerCase();
         return lower.contains('peloton') &&
             !lower.contains('affernet') &&
             !lower.contains('input') &&
+            !lower.contains('location') &&
             !lower.contains('sensor');
       }).toList();
 
