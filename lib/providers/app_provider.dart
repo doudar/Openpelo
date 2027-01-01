@@ -2294,6 +2294,21 @@ class AppProvider with ChangeNotifier {
     }
   }
 
+  /// Sizes for [apps] by package name. Empty when the device can't report them.
+  Future<Map<String, int>> installedAppSizes(
+    List<InstalledAppModel> apps,
+  ) async {
+    final device = selectedDevice;
+    if (device == null || apps.isEmpty) return {};
+    try {
+      final sizes = await _adbService.getInstalledAppSizes(device.serial, apps);
+      return selectedDevice?.serial == device.serial ? sizes : {};
+    } catch (e) {
+      _onLog("Error reading app sizes: $e", 'error');
+      return {};
+    }
+  }
+
   Future<bool> launchInstalledApp(String packageName) async {
     if (selectedDevice == null) return false;
     return await _adbService.launchPackage(selectedDevice!.serial, packageName);
