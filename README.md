@@ -254,6 +254,11 @@ APK files together. Sign-in and playback can depend on your subscription,
 region and device certification. Hulu playback works on a Bike+. Playback of
 the others on Peloton is untested.
 
+**HBO Max** isn't in the catalog because its available download doesn't support
+Peloton's Android version. Install it from **Aurora Store** instead. Version
+22.2.1.2 played on a Bike+. The video is black in **Remote Control** because the
+app blocks screen capture, but it shows normally on the tablet.
+
 **Netflix** installs over ADB automatically apply the same fixes as **Tools →
 Enable/Disable Built-in Netflix** when OpenPelo finds the Peloton plugin on the
 tablet. OpenPelo exempts Netflix from battery optimization, allows background
