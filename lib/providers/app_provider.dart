@@ -2538,6 +2538,11 @@ class AppProvider with ChangeNotifier {
     return await _adbService.listDirectory(deviceSerial, path);
   }
 
+  static const largeFileBytes = 10 * 1024 * 1024;
+
+  Future<List<DeviceFileEntry>> findLargeFiles(String deviceSerial) =>
+      _adbService.findLargeFiles(deviceSerial, minBytes: largeFileBytes);
+
   /// Lets the user pick local files and pushes them into [remoteDir].
   /// Returns the number of files uploaded successfully, or null if the picker
   /// was cancelled.

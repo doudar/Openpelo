@@ -104,6 +104,35 @@ List<DeviceFileEntry> parseLsOutput(String output, String parentPath) {
   return entries;
 }
 
+/// Whether [path] is in the part of shared storage that apps manage themselves.
+bool isAppStorage(String path) =>
+    path == '/sdcard/Android' || path.startsWith('/sdcard/Android/');
+
+/// Parses `size date time zone /path` lines from `stat -c '%s %y %n'`, largest
+/// first. Lines that don't match, such as errors, are skipped.
+List<DeviceFileEntry> parseLargeFiles(String output) {
+  final pattern = RegExp(
+    r'^(\d+) (\d{4}-\d\d-\d\d \d\d:\d\d)\S* [+-]\d{4} (/.+)$',
+  );
+  final files = <DeviceFileEntry>[];
+  for (final line in output.split(RegExp(r'\r?\n'))) {
+    final match = pattern.firstMatch(line);
+    if (match == null) continue;
+    final path = _posix.normalize(match[3]!);
+    files.add(
+      DeviceFileEntry(
+        name: _posix.basename(path),
+        path: path,
+        isDirectory: false,
+        sizeBytes: int.parse(match[1]!),
+        modified: match[2],
+      ),
+    );
+  }
+  sortDeviceFiles(files, sort: DeviceFileSort.size, ascending: false);
+  return files;
+}
+
 /// Column a device listing can be ordered by.
 enum DeviceFileSort { name, modified, size }
 

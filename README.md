@@ -336,6 +336,12 @@ shortcuts to **sdcard**, **Download**, **DCIM**, and **Movies**.
    download. **Rename** and **Delete** operate on the device; deletion requires
    confirmation.
 
+**Find large files** lists everything over 10 MB in shared storage, largest
+first, with the folder each file is in. Use it when the tablet is low on space.
+Screen recordings and old installers are common finds. Download anything you
+want to keep before deleting it. Files under `Android` belong to installed apps,
+so OpenPelo warns you before deleting one.
+
 The bottom of the dialog shows the download destination. **Change** updates the
 save folder, while **Ask each time** prompts for a destination for each download.
 The transfer area displays progress and results, and a completed download can
