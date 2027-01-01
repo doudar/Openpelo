@@ -381,6 +381,8 @@ Open **Tools** in the upper-right corner for these additional controls:
   Netflix exceptions. A firmware update may also re-enable the plugin.
 - **Uninstall Peloton Apps:** choose which Peloton apps to remove. This is an
   advanced option; removing built-in apps can affect normal Peloton features.
+- **Restore Peloton:** turn built-in Peloton apps back on and return to the
+  original Home screen. See [Restore Peloton](#restore-peloton).
 - **Check For Updates** checks for a newer desktop release. Select **Download
   update** on the home screen. OpenPelo verifies the package, then lets you
   choose when to finish the update. On Windows, select **Open installer** and
@@ -389,6 +391,24 @@ Open **Tools** in the upper-right corner for these additional controls:
   quit OpenPelo, and extract the full bundle into your OpenPelo folder before
   relaunching. **View release** opens the GitHub release when a verified
   package is unavailable for your platform.
+
+### Restore Peloton
+
+OpenPelo saves a snapshot the first time it connects to each Peloton: the
+Home screen and which built-in Peloton packages are on, off or removed. It is
+kept on your computer and is not replaced automatically.
+
+Open **Tools → Restore Peloton** to compare the tablet with its snapshot.
+Changes are selected for you. Packages that were already off are listed
+separately and left unselected, since a tablet may have come that way. If you
+changed the tablet before its first snapshot, choose those items yourself.
+Click **Restore selected**, then restart the tablet.
+
+Before you uninstall an app that replaced the Home screen or turned off
+Peloton apps, use **Restore Peloton** first. Restoring does not remove other
+apps, or bring back Peloton app data or updates. Packages missing from the
+firmware can't be put back. Use **Replace snapshot** only when Peloton works
+normally, such as after a firmware update.
 
 ### Device report
 
