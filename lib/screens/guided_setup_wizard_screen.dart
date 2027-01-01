@@ -41,7 +41,8 @@ class _GuidedSetupWizardScreenState extends State<GuidedSetupWizardScreen> {
     super.initState();
     _showingWelcome = widget.isFirstLaunchFlow;
     final provider = context.read<AppProvider>();
-    if (!widget.isFirstLaunchFlow && provider.selectedDevice != null) {
+    if (!widget.isFirstLaunchFlow &&
+        provider.selectedDevice?.isPeloton == true) {
       // Smart re-entry from HomeScreen: jump straight to Step 3 when connected.
       _currentStep = 3;
     }

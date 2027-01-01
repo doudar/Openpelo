@@ -329,7 +329,7 @@ GENERIC_FITNESS_TAB device usb:1-4 transport_id:8
   testWidgets('a failed ADB check is not blamed on the tablet', (tester) async {
     final provider = _Step2DesktopProvider(
       const UsbDiagnostics(
-        UsbDetection.confirmed,
+        UsbDetection.unavailable,
         UsbAdbState.unavailable,
         isWindows: false,
       ),
@@ -339,6 +339,8 @@ GENERIC_FITNESS_TAB device usb:1-4 transport_id:8
     await tester.pump();
     expect(find.textContaining('Could not check ADB'), findsOneWidget);
     expect(find.textContaining('Ensure USB debugging is ON'), findsNothing);
+    expect(find.textContaining('Could not check the USB'), findsOneWidget);
+    expect(find.textContaining('Waiting for tablet over USB'), findsNothing);
   });
 
   testWidgets('a check from before an unplug is dropped', (tester) async {

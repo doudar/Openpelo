@@ -9,6 +9,7 @@ import '../../providers/app_provider.dart';
 import '../../screens/wireless_connect_screen.dart';
 import '../../services/usb_diagnostics.dart';
 import '../../theme/app_theme.dart';
+import 'wizard_device_notice.dart';
 import 'wizard_media_card.dart';
 
 class WizardStepConnectPeloton extends StatefulWidget {
@@ -133,6 +134,12 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
                       ),
                     ),
                     const SizedBox(height: 16),
+
+                    if (selectedDevice != null &&
+                        !selectedDevice.isPeloton) ...[
+                      WizardDeviceNotice(device: selectedDevice),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Live Connection Checklist Card (placed high so status feedback is always visible)
                     _buildLiveChecklistCard(context, provider, selectedDevice),
@@ -569,11 +576,17 @@ class _WizardStepConnectPelotonState extends State<WizardStepConnectPeloton> {
         title: 'USB device detected',
         detail: usbConfirmed
             ? 'Computer sees the tablet over USB.'
-            : usb == UsbDetection.unavailable && adb == null
+            : result == null
             ? 'Checking USB connection…'
+            : usb == UsbDetection.unavailable && adb == UsbAdbState.unavailable
+            ? 'Could not check the USB connection. Trying again.'
             : 'Waiting for tablet over USB. Check port and data-transfer cable.',
         good: usbConfirmed,
-        attention: result != null && !usbConfirmed,
+        attention:
+            result != null &&
+            !usbConfirmed &&
+            !(usb == UsbDetection.unavailable &&
+                adb == UsbAdbState.unavailable),
       ),
       _ChecklistStageTile(
         number: '2',

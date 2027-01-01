@@ -584,6 +584,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('3 apps selected'), findsOneWidget);
     expect(find.widgetWithText(Chip, 'Bike Studio'), findsNothing);
+    expect(
+      find.textContaining('could not check your current launcher'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a phone is not treated as the Peloton', (tester) async {
+    tester.view.physicalSize = const Size(1100, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final catalog = _sampleCatalog();
+    final provider = AppProvider(
+      adbService: _ChooseAppsAdb(),
+      configService: _TestConfigService(catalog),
+    );
+    addTearDown(provider.dispose);
+    final phone = DeviceModel(
+      serial: 'PHONE',
+      status: 'device',
+      transport: 'usb',
+      name: 'Samsung Galaxy',
+      manufacturer: 'Samsung',
+      hardwareSerial: 'HW_PHONE',
+      apiLevel: 34,
+      supportedAbis: const ['arm64-v8a'],
+    );
+    provider.devices = [phone];
+    provider.selectedDevice = phone;
+    provider.availableApps = Map.of(catalog);
+    await provider.refreshInstalledApps();
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>.value(
+        value: provider,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const GuidedSetupWizardScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Setup starts at Step 1, without the Peloton shortcut.
+    expect(
+      find.text('Step 1: Enable USB Debugging on Your Peloton'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Peloton detected'), findsNothing);
+    expect(find.textContaining('not identified as a Peloton'), findsOneWidget);
+
+    // Other fitness tablets can still be set up, one chosen app at a time.
+    await tester.tap(find.text('Choose Your Apps'));
+    await tester.pumpAndSettle();
+    expect(find.text('Step 3: Choose Your Apps'), findsOneWidget);
+    expect(find.textContaining('not identified as a Peloton'), findsOneWidget);
+    expect(find.text('0 apps selected'), findsOneWidget);
+    expect(find.widgetWithText(Chip, 'Bike Studio'), findsNothing);
   });
 }
 
