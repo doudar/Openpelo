@@ -228,6 +228,8 @@ void main() {
   }
 
   for (final scenario in [
+    (const Size(1920, 1040), 1.0, false),
+    (const Size(1536, 816), 1.25, true),
     (const Size(1280, 900), 1.0, false),
     (const Size(1100, 770), 1.0, false),
     (const Size(1000, 660), 1.0, true),

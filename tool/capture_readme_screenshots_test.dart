@@ -233,7 +233,7 @@ void main() {
     debugDisableShadows = false;
     addTearDown(() => debugDisableShadows = true);
 
-    // Default desktop window, allowing for the native title bar.
+    // Restored desktop window, allowing for the native title bar.
     tester.view.physicalSize = const Size(1100, 770);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
