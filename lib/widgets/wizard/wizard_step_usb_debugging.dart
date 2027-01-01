@@ -157,10 +157,10 @@ class WizardStepUsbDebugging extends StatelessWidget {
                       stepNumber: '3',
                       title: 'Turn On USB Debugging',
                       description:
-                          'Go back to Device Settings → Developer options (or System → Developer options) and toggle USB debugging ON.',
+                          'Go back to Device Settings → Developer options (or System → Developer options) and toggle USB debugging ON. Your switch should look like the one in the red box.',
                       assetPath: 'assets/wizard/step1_usb_debugging.webp',
                       altText:
-                          'Developer options screen toggling USB debugging ON',
+                          'Developer options screen with the USB debugging switch ON',
                     ),
                   ],
                 ),

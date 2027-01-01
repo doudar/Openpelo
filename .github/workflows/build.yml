@@ -32,6 +32,8 @@ jobs:
         run: dart format --output=none --set-exit-if-changed lib test
       - name: Analyze project source
         run: flutter analyze
+      - name: Check setup wizard images
+        run: dart run tool/audit_wizard_assets.dart --release
       - name: Run tests
         run: flutter test
       - name: Check macOS packaging logic

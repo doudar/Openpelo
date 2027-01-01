@@ -149,6 +149,10 @@ def main() -> None:
                 f"Encoded {filename} is {size_bytes / 1024:.1f} KB, exceeding the 800 KB per-capture budget. "
                 "Trim duration or lower --width / --fps."
             )
+        if kind == "animated_capture":
+            with Image.open(output_path) as encoded:
+                if getattr(encoded, "n_frames", 1) < 2:
+                    raise SystemExit(f"{args.slot} needs an animation. Import a video instead of an image.")
         output_path.replace(OUT_DIR / filename)
 
     update_manifest(filename, kind, description, args.origin)
