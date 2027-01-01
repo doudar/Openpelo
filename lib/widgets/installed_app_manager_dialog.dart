@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/device_file_model.dart' show formatFileSize;
 import '../models/installed_app_model.dart';
 import '../providers/app_provider.dart';
 import '../theme/app_theme.dart';
@@ -17,6 +18,9 @@ class InstalledAppManagerDialog extends StatefulWidget {
 class _InstalledAppManagerDialogState extends State<InstalledAppManagerDialog> {
   final TextEditingController _searchController = TextEditingController();
   List<InstalledAppModel> _apps = [];
+  Map<String, int> _sizes = {};
+  bool _largestFirst = false;
+  int _loadId = 0;
   bool _includeSystemApps = false;
   bool _loading = true;
   String _query = '';
@@ -36,25 +40,40 @@ class _InstalledAppManagerDialogState extends State<InstalledAppManagerDialog> {
   }
 
   Future<void> _loadApps() async {
+    final loadId = ++_loadId;
     setState(() => _loading = true);
     final provider = Provider.of<AppProvider>(context, listen: false);
     final apps = await provider.listInstalledApps(
       includeSystemApps: _includeSystemApps,
     );
-    if (!mounted) return;
+    if (!mounted || loadId != _loadId) return;
     setState(() {
       _apps = apps;
+      _sizes = {};
       _loading = false;
     });
+    // Sizes take longer, so show the list first and fill them in.
+    final sizes = await provider.installedAppSizes(apps);
+    if (!mounted || loadId != _loadId) return;
+    setState(() => _sizes = sizes);
   }
 
   List<InstalledAppModel> get _filteredApps {
     final query = _query.trim().toLowerCase();
-    if (query.isEmpty) return _apps;
-    return _apps.where((app) {
+    final apps = _apps.where((app) {
       return app.label.toLowerCase().contains(query) ||
           app.packageName.toLowerCase().contains(query);
     }).toList();
+    if (_largestFirst && _sizes.isNotEmpty) {
+      final order = {for (final (i, app) in apps.indexed) app: i};
+      apps.sort((a, b) {
+        final result = (_sizes[b.packageName] ?? -1).compareTo(
+          _sizes[a.packageName] ?? -1,
+        );
+        return result != 0 ? result : order[a]!.compareTo(order[b]!);
+      });
+    }
+    return apps;
   }
 
   Future<void> _showResult(
@@ -181,7 +200,7 @@ class _InstalledAppManagerDialogState extends State<InstalledAppManagerDialog> {
           icon: const Icon(Icons.close),
         ),
       ],
-      footer: _buildStatusBar(filteredApps.length),
+      footer: _buildStatusBar(filteredApps),
       child: Column(
         children: [
           Padding(
@@ -201,6 +220,15 @@ class _InstalledAppManagerDialogState extends State<InstalledAppManagerDialog> {
                   ),
                 ),
                 const SizedBox(width: 12),
+                FilterChip(
+                  selected: _largestFirst,
+                  label: const Text("Largest first"),
+                  avatar: const Icon(Icons.sort, size: 18),
+                  onSelected: _loading || _sizes.isEmpty
+                      ? null
+                      : (value) => setState(() => _largestFirst = value),
+                ),
+                const SizedBox(width: 8),
                 FilterChip(
                   selected: _includeSystemApps,
                   label: const Text("System apps"),
@@ -236,6 +264,7 @@ class _InstalledAppManagerDialogState extends State<InstalledAppManagerDialog> {
         final app = filteredApps[index];
         return _InstalledAppTile(
           app: app,
+          sizeBytes: _sizes[app.packageName],
           onLaunch: () async {
             final provider = Provider.of<AppProvider>(context, listen: false);
             final ok = await provider.launchInstalledApp(app.packageName);
@@ -272,8 +301,15 @@ class _InstalledAppManagerDialogState extends State<InstalledAppManagerDialog> {
     );
   }
 
-  Widget _buildStatusBar(int filteredCount) {
+  Widget _buildStatusBar(List<InstalledAppModel> filteredApps) {
     final colorScheme = Theme.of(context).colorScheme;
+    final total = filteredApps.fold(
+      0,
+      (sum, app) => sum + (_sizes[app.packageName] ?? 0),
+    );
+    final summary =
+        "${filteredApps.length} of ${_apps.length} apps shown"
+        "${total > 0 ? ' · ${formatFileSize(total)} without app data' : ''}";
     return Container(
       alignment: Alignment.centerLeft,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -282,7 +318,7 @@ class _InstalledAppManagerDialogState extends State<InstalledAppManagerDialog> {
         children: [
           Expanded(
             child: Text(
-              _statusMessage ?? "$filteredCount of ${_apps.length} apps shown",
+              _statusMessage ?? summary,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: _statusIsError ? colorScheme.error : null,
@@ -307,6 +343,7 @@ class _InstalledAppManagerDialogState extends State<InstalledAppManagerDialog> {
 
 class _InstalledAppTile extends StatelessWidget {
   final InstalledAppModel app;
+  final int? sizeBytes;
   final VoidCallback onLaunch;
   final VoidCallback onForceStop;
   final VoidCallback onClearData;
@@ -315,6 +352,7 @@ class _InstalledAppTile extends StatelessWidget {
 
   const _InstalledAppTile({
     required this.app,
+    required this.sizeBytes,
     required this.onLaunch,
     required this.onForceStop,
     required this.onClearData,
@@ -329,7 +367,10 @@ class _InstalledAppTile extends StatelessWidget {
       leading: Icon(app.isSystemApp ? Icons.android : Icons.apps),
       title: Text(app.label, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        app.packageName,
+        [
+          if (sizeBytes != null) formatFileSize(sizeBytes!),
+          app.packageName,
+        ].join(' · '),
         overflow: TextOverflow.ellipsis,
         style: TextStyle(color: colorScheme.onSurfaceVariant),
       ),

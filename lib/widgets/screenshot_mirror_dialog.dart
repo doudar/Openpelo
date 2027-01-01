@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
 import 'draggable_dialog.dart';
+import 'protected_video_hint.dart';
 
 class ScreenshotMirrorDialog extends StatefulWidget {
   final String? reason;
@@ -326,6 +327,7 @@ class _ScreenshotMirrorDialogState extends State<ScreenshotMirrorDialog> {
               "Low-framerate preview. Click to tap, drag/wheel/arrows to scroll.",
               style: TextStyle(color: Colors.grey, fontSize: 12),
             ),
+            const ProtectedVideoHint(),
           ],
         ),
       ),

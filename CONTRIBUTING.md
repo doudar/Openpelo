@@ -114,8 +114,9 @@ Applications are defined in `apps_config.json`:
 - `variant_group` keeps only the first compatible, verified entry in each
   group, in catalog order. Use it for interchangeable builds such as Firefox
   ARM64, ARM32 and ESR. A shared package ID alone does not group apps.
-- Firefox Android archive URLs under `/pub/fenix/releases/` can use
-  `{version}` for the stable version from Mozilla's mobile release feed.
+- Firefox Android archive URLs under `/pub/fenix/releases/` and Focus URLs
+  under `/pub/focus/releases/` can use `{version}` for the stable version from
+  Mozilla's mobile release feed.
 - Minimum Android API, native ABIs, package ID, and version are read from the
   resolved APK. Static `abi` fields are not used. A successful probe establishes
   metadata compatibility, not working playback or hardware compatibility.

@@ -2443,6 +2443,21 @@ class AppProvider with ChangeNotifier {
     }
   }
 
+  /// Sizes for [apps] by package name. Empty when the device can't report them.
+  Future<Map<String, int>> installedAppSizes(
+    List<InstalledAppModel> apps,
+  ) async {
+    final device = selectedDevice;
+    if (device == null || apps.isEmpty) return {};
+    try {
+      final sizes = await _adbService.getInstalledAppSizes(device.serial, apps);
+      return selectedDevice?.serial == device.serial ? sizes : {};
+    } catch (e) {
+      _onLog("Error reading app sizes: $e", 'error');
+      return {};
+    }
+  }
+
   Future<bool> launchInstalledApp(String packageName) async {
     if (selectedDevice == null) return false;
     return await _adbService.launchPackage(selectedDevice!.serial, packageName);
@@ -2594,11 +2609,14 @@ class AppProvider with ChangeNotifier {
 
       // Filter logic from python script:
       // 'peloton' in name AND not 'affernet' AND not 'input' AND not 'sensor'
+      // com.onepeloton.location is the tablet's network location source. Apps
+      // such as Hulu can't find the tablet without it.
       final pelotonPackages = allPackages.where((pkg) {
         final lower = pkg.toLowerCase();
         return lower.contains('peloton') &&
             !lower.contains('affernet') &&
             !lower.contains('input') &&
+            !lower.contains('location') &&
             !lower.contains('sensor');
       }).toList();
 
@@ -2668,6 +2686,11 @@ class AppProvider with ChangeNotifier {
   ) async {
     return await _adbService.listDirectory(deviceSerial, path);
   }
+
+  static const largeFileBytes = 10 * 1024 * 1024;
+
+  Future<List<DeviceFileEntry>> findLargeFiles(String deviceSerial) =>
+      _adbService.findLargeFiles(deviceSerial, minBytes: largeFileBytes);
 
   /// Lets the user pick local files and pushes them into [remoteDir].
   /// Returns the number of files uploaded successfully, or null if the picker

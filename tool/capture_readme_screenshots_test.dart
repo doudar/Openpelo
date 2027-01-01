@@ -123,6 +123,16 @@ class _ScreenshotProvider extends AppProvider {
       : null;
 
   @override
+  Future<Map<String, int>> installedAppSizes(
+    List<InstalledAppModel> apps,
+  ) async => {
+    'com.aurora.store': 21 << 20,
+    'org.mozilla.focus': 253 << 20,
+    'app.lawnchair': 18 << 20,
+    'me.zhanghai.android.files': 17 << 20,
+  };
+
+  @override
   Future<List<InstalledAppModel>> listInstalledApps({
     bool includeSystemApps = false,
   }) async => const [

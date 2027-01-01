@@ -251,7 +251,14 @@ the list.
 are [specific mobile releases](docs/streaming-sources.md) from Aptoide. OpenPelo
 checks each download against its saved SHA-256 hash and installs any required
 APK files together. Sign-in and playback can depend on your subscription,
-region and device certification. Playback on Peloton is untested.
+region and device certification. Hulu playback works on a Bike+. Playback of
+the others on Peloton is untested.
+
+**HBO Max** and **Disney+** aren't in the catalog. OpenPelo's download source has
+no HBO Max release for Peloton's Android version and doesn't carry Disney+.
+Install them from **Aurora Store** instead. HBO Max 22.2.1.2 and Disney+ 26.23.1
+both played on a Bike+. HBO Max video is black in **Remote Control** because the
+app blocks screen capture, but it shows normally on the tablet.
 
 **Netflix** installs over ADB automatically apply the same fixes as **Tools →
 Enable/Disable Built-in Netflix** when OpenPelo finds the Peloton plugin on the
@@ -297,6 +304,9 @@ Open **Tools → Installed App Manager** to inspect apps on the selected device.
 
 - **Search apps** finds apps by name or Android package name. Enable **System
   apps** to include built-in apps, and use **Refresh** to reload the list.
+- **Size** shows the space each app takes on the tablet. It leaves out the app's
+  saved data, which Android doesn't share. Turn on **Largest first** to find
+  what to remove. Apps that are part of the system image have no size.
 - **Launch** starts an app and opens the remote screen view. **Force stop**
   stops the app; **App settings** opens its Android settings and the remote
   screen view so you can interact with them.
@@ -325,6 +335,12 @@ shortcuts to **sdcard**, **Download**, **DCIM**, and **Movies**.
    **More actions → Download to...** selects a destination for just that
    download. **Rename** and **Delete** operate on the device; deletion requires
    confirmation.
+
+**Find large files** lists everything over 10 MB in shared storage, largest
+first, with the folder each file is in. Use it when the tablet is low on space.
+Screen recordings and old installers are common finds. Download anything you
+want to keep before deleting it. Files under `Android` belong to installed apps,
+so OpenPelo warns you before deleting one.
 
 The bottom of the dialog shows the download destination. **Change** updates the
 save folder, while **Ask each time** prompts for a destination for each download.
@@ -381,6 +397,7 @@ Open **Tools** in the upper-right corner for these additional controls:
   Netflix exceptions. A firmware update may also re-enable the plugin.
 - **Uninstall Peloton Apps:** choose which Peloton apps to remove. This is an
   advanced option; removing built-in apps can affect normal Peloton features.
+  Packages for bike data, input, sensors and location are not listed.
 - **Restore Peloton:** turn built-in Peloton apps back on and return to the
   original Home screen. See [Restore Peloton](#restore-peloton).
 - **Check For Updates** checks for a newer desktop release. Select **Download
@@ -509,6 +526,7 @@ permissions and examples.
 | An APK will not install | Check **ADB activity** for the reason. Make sure the app supports your device and Android version. If you see **Signature Mismatch**, read the reinstall prompt before continuing. |
 | Grupetto finds HeartCast but shows no heart rate | Try connecting in Grupetto’s **Sensors** menu and enabling **Reconnect by name**. If you previously paired HeartCast in Android, an old pairing may interfere. See this [Bike+ troubleshooting example](https://github.com/jimbasilio/peloton-bike-plus-guide/blob/main/AGENT_PLAYBOOK.md#3-fixing-heartcast-iphone--apple-watch-ble-hr-not-connecting-to-grupetto) before changing pairings. |
 | A file or setting cannot be accessed | Some system folders and settings are protected by Android. Check **ADB activity** for details. |
+| Video is black in Remote Control or a recording, but menus show | Look at the tablet's own screen. Some streaming apps block screen capture while playing normally on the tablet. OpenPelo can't show or record that video. |
 | Capture controls are missing from view | Scroll the home page to **Downloads & Media**, or enlarge the window. |
 
 ## For contributors
