@@ -43,6 +43,8 @@ class _FileManagerDialogState extends State<FileManagerDialog> {
   DeviceFileSort _sort = DeviceFileSort.name;
   bool _ascending = true;
   bool _loading = true;
+  // Showing large files from all of shared storage instead of one folder.
+  bool _showingLarge = false;
   bool _transferring = false;
   String? _transferLabel;
   double? _transferProgress;
@@ -87,6 +89,7 @@ class _FileManagerDialogState extends State<FileManagerDialog> {
       setState(() {
         _entries = entries;
         _currentPath = target;
+        _showingLarge = false;
         _pathController.text = target;
         _statusMessage = null;
         _loading = false;
@@ -111,7 +114,40 @@ class _FileManagerDialogState extends State<FileManagerDialog> {
     return text.startsWith('Exception: ') ? text.substring(11) : text;
   }
 
-  Future<void> _refresh() => _navigateTo(_currentPath);
+  Future<void> _refresh() =>
+      _showingLarge ? _findLargeFiles() : _navigateTo(_currentPath);
+
+  Future<void> _findLargeFiles() async {
+    setState(() => _loading = true);
+    try {
+      final entries = await _provider.findLargeFiles(widget.deviceSerial);
+      if (!mounted) return;
+      setState(() {
+        if (!_showingLarge) {
+          _sort = DeviceFileSort.size;
+          _ascending = false;
+        }
+        sortDeviceFiles(entries, sort: _sort, ascending: _ascending);
+        _entries = entries;
+        _showingLarge = true;
+        _statusMessage = null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _statusMessage = "Could not search the device: ${_shortError(e)}";
+        _statusIsError = true;
+      });
+    }
+  }
+
+  void _closeLargeFiles() {
+    _sort = DeviceFileSort.name;
+    _ascending = true;
+    _navigateTo(_currentPath);
+  }
 
   /// Re-orders the loaded entries locally; tapping the active column flips the
   /// direction instead of changing it.
@@ -394,9 +430,19 @@ class _FileManagerDialogState extends State<FileManagerDialog> {
         style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
       ),
       actions: [
+        IconButton(
+          tooltip: _showingLarge ? "Back to folder" : "Find large files",
+          isSelected: _showingLarge,
+          onPressed: _busy
+              ? null
+              : _showingLarge
+              ? _closeLargeFiles
+              : _findLargeFiles,
+          icon: Icon(_showingLarge ? Icons.arrow_back : Icons.data_usage),
+        ),
         PopupMenuButton<VoidCallback>(
           tooltip: "Upload here",
-          enabled: !_busy,
+          enabled: !_busy && !_showingLarge,
           icon: const Icon(Icons.upload_file),
           onSelected: (action) => action(),
           itemBuilder: (context) => [
@@ -422,7 +468,7 @@ class _FileManagerDialogState extends State<FileManagerDialog> {
         ),
         IconButton(
           tooltip: "New folder",
-          onPressed: _busy ? null : _createFolder,
+          onPressed: _busy || _showingLarge ? null : _createFolder,
           icon: const Icon(Icons.create_new_folder_outlined),
         ),
         IconButton(
@@ -558,7 +604,13 @@ class _FileManagerDialogState extends State<FileManagerDialog> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_entries.isEmpty) {
-      return const Center(child: Text("This folder is empty."));
+      return Center(
+        child: Text(
+          _showingLarge
+              ? "No files over 10 MB in shared storage."
+              : "This folder is empty.",
+        ),
+      );
     }
 
     return ListView.separated(
@@ -568,6 +620,7 @@ class _FileManagerDialogState extends State<FileManagerDialog> {
         final entry = _entries[index];
         return _DeviceFileTile(
           entry: entry,
+          location: _showingLarge ? parentRemotePath(entry.path) : null,
           enabled: !_busy,
           onOpen: entry.isDirectory || entry.isSymlink
               ? () => _navigateTo(entry.path)
@@ -660,6 +713,9 @@ class _FileManagerDialogState extends State<FileManagerDialog> {
     final textStyle = Theme.of(context).textTheme.bodySmall;
     final defaultText = !_deviceSessionActive
         ? "The selected device changed. Close and reopen File Manager."
+        : _showingLarge
+        ? "${_entries.length} file${_entries.length == 1 ? '' : 's'} over "
+              "10 MB · ${formatFileSize(_entries.fold(0, (sum, e) => sum + (e.sizeBytes ?? 0)))} in total"
         : "${_entries.length} item${_entries.length == 1 ? '' : 's'} in "
               "$_currentPath";
 
@@ -717,6 +773,9 @@ class _FileManagerDialogState extends State<FileManagerDialog> {
 
 class _DeviceFileTile extends StatelessWidget {
   final DeviceFileEntry entry;
+
+  /// Containing folder, shown when the list spans more than one.
+  final String? location;
   final bool enabled;
   final VoidCallback? onOpen;
   final VoidCallback onDownload;
@@ -726,6 +785,7 @@ class _DeviceFileTile extends StatelessWidget {
 
   const _DeviceFileTile({
     required this.entry,
+    required this.location,
     required this.enabled,
     required this.onOpen,
     required this.onDownload,
@@ -833,10 +893,22 @@ class _DeviceFileTile extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: Text(
-                  entry.name,
-                  overflow: TextOverflow.ellipsis,
-                  style: enabled ? null : TextStyle(color: disabledColor),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: enabled ? null : TextStyle(color: disabledColor),
+                    ),
+                    if (location != null)
+                      Text(
+                        location!,
+                        overflow: TextOverflow.ellipsis,
+                        style: detailStyle,
+                      ),
+                  ],
                 ),
               ),
               SizedBox(

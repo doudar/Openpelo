@@ -2062,6 +2062,47 @@ class AdbService {
     return parseLsOutput(output, path);
   }
 
+  /// Files in shared storage of at least [minBytes], largest first.
+  Future<List<DeviceFileEntry>> findLargeFiles(
+    String serial, {
+    required int minBytes,
+  }) async {
+    // The trailing slash follows the /sdcard link. find can't open some app
+    // folders, so its exit code isn't a failure when it still lists files.
+    final command =
+        'find /sdcard/ -type f -size +${minBytes - 1}c '
+        "-exec stat -c '%s %y %n' {} +";
+    if (_usesDartClient) {
+      if (_connectedIp == null) throw Exception('Not connected.');
+      return parseLargeFiles(
+        await Adb.sendSingleCommand(
+          command,
+          ip: _connectedIp!,
+          port: _connectedPort,
+        ),
+      );
+    }
+    final result = await runAdbCommand(
+      ['-s', serial, 'shell', command],
+      timeout: const Duration(seconds: 60),
+      allowFailure: true,
+      logOutput: false,
+    );
+    final files = parseLargeFiles('${result.stdout}');
+    final error = '${result.stderr}'.trim();
+    final onlyDenied = const LineSplitter()
+        .convert(error)
+        .every((line) => line.toLowerCase().contains('permission denied'));
+    if (files.isEmpty && result.exitCode != 0 && !(onlyDenied && error != '')) {
+      throw Exception(
+        error.isEmpty
+            ? 'The device stopped responding.'
+            : error.split('\n').first,
+      );
+    }
+    return files;
+  }
+
   Future<void> pushFile(
     String serial,
     String localPath,
