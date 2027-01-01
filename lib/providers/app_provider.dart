@@ -12,6 +12,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../mcp/local_server.dart';
+import '../services/ride_setup.dart';
 import '../services/device_report.dart';
 import '../services/adb_service.dart';
 import '../services/peloton_restore.dart';
@@ -3116,6 +3117,84 @@ class AppProvider with ChangeNotifier {
       _onLog("Error reading app sizes: $e", 'error');
       return {};
     }
+  }
+
+  /// Checks what Grupetto needs on [target], turning on anything in [fix]
+  /// that is off and then reading it back. Null means the tablet changed or
+  /// could not be reached, so nothing can be said about it.
+  Future<Map<RideCheck, RideCheckState>?> checkRideSetup(
+    DeviceModel target, {
+    Set<RideCheck> fix = const {},
+    void Function(RideCheck item, RideCheckState state)? onResult,
+  }) async {
+    if (selectedDevice != target || isBusy) return null;
+    _setBusy(true);
+    try {
+      if (!await _isRideTarget(target)) return null;
+      final service = RideSetupService(_adbService);
+      final results = <RideCheck, RideCheckState>{};
+      for (final item in RideCheck.values) {
+        var state = await service.check(target, item);
+        if (_disposed || selectedDevice != target) return null;
+        if (state == RideCheckState.needsFix && fix.contains(item)) {
+          await service.allow(target, item);
+          state = await service.check(target, item);
+          if (_disposed || selectedDevice != target) return null;
+        }
+        results[item] = state;
+        onResult?.call(item, state);
+        // Without the app there are no permissions to look at.
+        if (item == RideCheck.installed && state == RideCheckState.needsFix) {
+          break;
+        }
+      }
+      // A tablet unplugged partway answers nothing. Say so instead.
+      if (results.containsValue(RideCheckState.unknown) &&
+          !await _isRideTarget(target)) {
+        return null;
+      }
+      for (final entry in results.entries) {
+        _onLog(
+          'Grupetto setup, ${entry.key.name}: ${entry.value.name}',
+          entry.value == RideCheckState.good ? 'info' : 'error',
+        );
+      }
+      return results;
+    } catch (e) {
+      _onLog("Could not check Grupetto: $e", 'error');
+      return null;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  // A Wi-Fi address can be handed to another tablet between checks.
+  Future<bool> _isRideTarget(DeviceModel target) async {
+    final identity = target.identityKey;
+    final same = identity == null
+        ? await _adbService.isDeviceReachable(target.serial)
+        : await _adbService.isExpectedDevice(target.serial, identity);
+    return same && !_disposed && selectedDevice == target;
+  }
+
+  /// Wakes [target] and opens Grupetto on it.
+  Future<bool> openGrupetto(DeviceModel target) async {
+    if (selectedDevice != target || isBusy) return false;
+    _setBusy(true);
+    try {
+      if (!await _isRideTarget(target)) return false;
+      const wakeUp = 224;
+      await _adbService.pressKey(target.serial, wakeUp);
+      return await _adbService.launchPackage(target.serial, grupettoPackage);
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  /// Whether Grupetto's numbers are on screen, or null if unknown.
+  Future<bool?> isGrupettoOverlayRunning(DeviceModel target) async {
+    if (selectedDevice != target) return null;
+    return await RideSetupService(_adbService).isOverlayRunning(target);
   }
 
   Future<bool> launchInstalledApp(String packageName) async {

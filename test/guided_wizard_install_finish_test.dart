@@ -207,6 +207,13 @@ AppModel _testApp(
   ),
 );
 
+Future<void> openMoreOptions(WidgetTester tester) async {
+  await tester.ensureVisible(find.text('More setup options'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('More setup options'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -320,6 +327,9 @@ void main() {
       await pumpUntilBatchCompletes();
 
       expect(session.installedCount, 3);
+      // This tablet answers nothing, so the page must not say it is ready.
+      expect(find.text('OpenPelo can’t reach your bike'), findsOneWidget);
+      await openMoreOptions(tester);
       expect(find.text('Installed'), findsNWidgets(3));
       expect(find.text('Retry'), findsNothing);
       expect(find.textContaining('tap Bike Status'), findsOneWidget);
@@ -910,6 +920,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await openMoreOptions(tester);
       // Verify all 3 Phase 4B cards are rendered
       expect(find.text('Set Lawnchair as Default Home Screen'), findsOneWidget);
       expect(find.text('Enable Wi-Fi ADB over USB'), findsOneWidget);
@@ -933,6 +944,8 @@ void main() {
 
       // Click Enable Wi-Fi ADB over USB -> simulates switching selectedDevice to Wi-Fi
       // AND emptying provider.availableApps as _loadApps() starts!
+      await tester.ensureVisible(find.text('Enable Wi-Fi ADB over USB'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Enable Wi-Fi ADB over USB'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
@@ -953,6 +966,10 @@ void main() {
       provider.notifyListeners();
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(
+        find.text('Set Lawnchair as Default Home Screen'),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Set Lawnchair as Default Home Screen'));
       await tester.pumpAndSettle();
       expect(

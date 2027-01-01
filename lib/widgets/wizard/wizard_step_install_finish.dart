@@ -8,9 +8,11 @@ import '../../models/app_model.dart';
 import '../../models/device_model.dart';
 import '../../providers/app_provider.dart';
 import '../../services/app_categories.dart';
+import '../../services/ride_setup.dart';
 import '../../theme/app_theme.dart';
 import '../log_panel.dart';
 import '../reinstall_confirm_dialog.dart';
+import 'wizard_ride_setup.dart';
 
 /// Immutable/session-scoped state for Guided Setup Step 4 so background catalog
 /// reloads (such as enabling Wi-Fi ADB over USB) never hide or reset the
@@ -26,6 +28,7 @@ class WizardInstallSession {
   bool hasBatchStarted = false;
   bool isBatchRunning = false;
   WizardCancelToken? activeCancelToken;
+  late final rideSetup = RideSetupController(belongsTo: belongsTo);
 
   WizardInstallSession({
     required this.deviceScopeKey,
@@ -51,6 +54,12 @@ class WizardInstallSession {
           progressByAppName[app.name]?.stage == WizardAppStage.canceled)
         app,
   ];
+
+  bool get installedGrupetto => queuedApps.any(
+    (app) =>
+        app.androidPackage == grupettoPackage &&
+        progressByAppName[app.name]?.stage == WizardAppStage.installed,
+  );
 
   int get installedCount => queuedApps
       .where(
@@ -88,6 +97,7 @@ class WizardStepInstallFinish extends StatefulWidget {
 class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
   bool _showTechnicalLogs = false;
   bool _settingLauncher = false;
+  bool _launchersRead = false;
   String? _launcherFeedback;
   bool _launcherFeedbackIsError = false;
   bool _enablingWifi = false;
@@ -104,7 +114,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
       if (_session.queuedApps.isNotEmpty && !_session.hasBatchStarted) {
         unawaited(_runBatch(_session.queuedApps));
       } else if (!_session.isBatchRunning) {
-        unawaited(_refreshLauncherState());
+        unawaited(_beginQuickSetup());
       }
     });
   }
@@ -162,8 +172,35 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
         setState(() {});
         widget.onSessionChanged();
         await _refreshLauncherState();
+        _launchersRead = true;
+        // A retried app can bring Grupetto back after an earlier check.
+        _startRideSetup(
+          again: appsToRun.any((app) => app.androidPackage == grupettoPackage),
+        );
       }
     }
+  }
+
+  Future<void> _beginQuickSetup() async {
+    await _refreshLauncherState();
+    _launchersRead = true;
+    _startRideSetup();
+  }
+
+  bool _showsRideSetup(AppProvider provider) =>
+      !_session.isBatchRunning &&
+      _session.knownInstalledPackages.contains(grupettoPackage) &&
+      (_session.rideSetup.started ||
+          _session.belongsTo(provider.selectedDevice));
+
+  void _startRideSetup({bool again = false}) {
+    if (!mounted) return;
+    final provider = context.read<AppProvider>();
+    final ride = _session.rideSetup;
+    if (!_showsRideSetup(provider) || (ride.started && !again)) return;
+    // Installing Grupetto here includes setting it up. On a tablet that
+    // already had it, look first and let the rider choose the fix.
+    unawaited(ride.run(provider, fix: _session.installedGrupetto));
   }
 
   Future<void> _refreshLauncherState() async {
@@ -228,10 +265,28 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
     return custom;
   }
 
+  /// Peloton's own Home does not list added apps. A launcher does.
+  bool _usesCustomHomeScreen() {
+    final home = _session.defaultLauncherComponent;
+    return home != null &&
+        _customLaunchers().any((launcher) => launcher['component'] == home);
+  }
+
   String _launcherLabel(Map<String, String> launcher) {
+    final package = launcher['package'];
     // Some tablets return the package name instead of the app label.
-    if (launcher['package'] == bikeStudioPackage) return 'Bike Studio';
-    return launcher['label'] ?? launcher['package'] ?? 'Launcher';
+    if (package == bikeStudioPackage) return 'Bike Studio';
+    final label = launcher['label'];
+    if (label != null && label != package) return label;
+    final known = [
+      ..._session.queuedApps,
+      ...context.read<AppProvider>().availableApps.values,
+    ].where((app) => app.androidPackage == package).firstOrNull;
+    if (known != null) return known.name;
+    // A package name means nothing to a rider, but tells several apart.
+    return package == null || _customLaunchers().length == 1
+        ? 'Your home screen app'
+        : package;
   }
 
   bool _hasQueuedOrKnownCustomLauncher() {
@@ -363,6 +418,29 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
         _session.belongsTo(provider.selectedDevice) &&
         !provider.isBusy;
 
+    final showRide = _showsRideSetup(provider);
+    if (showRide && _launchersRead && !_session.rideSetup.started) {
+      // The tablet was away when setup would have started, and is back now.
+      _launchersRead = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _beginQuickSetup());
+    }
+    final hasHomeScreenApp = _hasQueuedOrKnownCustomLauncher();
+    Widget queueCard() => _buildInstallQueueCard(
+      context,
+      provider: provider,
+      failedApps: failedApps,
+      canRetry: canRetry,
+    );
+    List<Widget> quickSetup() => [
+      if (hasHomeScreenApp && !showRide) ...[
+        _buildDefaultLauncherCard(context, provider),
+        const SizedBox(height: 14),
+      ],
+      _buildWirelessSetupCard(context, provider),
+      const SizedBox(height: 14),
+      _buildTailoredNextStepsCard(context),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -375,46 +453,81 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Step 4: Install & Quick Setup',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
+                    if (!showRide) ...[
+                      Text(
+                        'Step 4: Install & Quick Setup',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      hasQueue
-                          ? (_session.isBatchRunning
-                                ? 'Downloading and installing your selected apps on your Peloton…'
-                                : 'Installation finished (${_session.installedCount} of ${_session.queuedApps.length} installed). Complete quick setup below.')
-                          : 'No new app installs were queued. Use the quick-setup actions and on-bike guide below.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Phase 4A: Guided Batch Installation Queue
-                    if (hasQueue) ...[
-                      _buildInstallQueueCard(
-                        context,
-                        provider: provider,
-                        failedApps: failedApps,
-                        canRetry: canRetry,
+                      const SizedBox(height: 4),
+                      Text(
+                        hasQueue
+                            ? (_session.isBatchRunning
+                                  ? 'Downloading and installing your selected apps on your Peloton…'
+                                  : 'Installation finished (${_session.installedCount} of ${_session.queuedApps.length} installed). Complete quick setup below.')
+                            : 'No new app installs were queued. Use the quick-setup actions and on-bike guide below.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
                       ),
                       const SizedBox(height: 16),
                     ],
 
+                    // Phase 4A: Guided Batch Installation Queue
+                    if (hasQueue && (!showRide || failedApps.isNotEmpty)) ...[
+                      queueCard(),
+                      const SizedBox(height: 16),
+                    ],
+
                     // Phase 4B: Post-Install Quick-Setup & Next Steps
-                    if (!_session.isBatchRunning) ...[
-                      if (_hasQueuedOrKnownCustomLauncher()) ...[
-                        _buildDefaultLauncherCard(context, provider),
+                    if (showRide) ...[
+                      WizardRideSetup(
+                        controller: _session.rideSetup,
+                        onBackToChooseApps: widget.onBackToChooseApps,
+                        grupettoOnHomeScreen: _usesCustomHomeScreen(),
+                        canSetHomeScreen: hasHomeScreenApp,
+                      ),
+                      const SizedBox(height: 14),
+                      if (hasHomeScreenApp) ...[
+                        ListenableBuilder(
+                          listenable: _session.rideSetup,
+                          builder: (context, _) => _buildDefaultLauncherCard(
+                            context,
+                            provider,
+                            quiet:
+                                _session.rideSetup.stage !=
+                                RideSetupStage.ready,
+                          ),
+                        ),
                         const SizedBox(height: 14),
                       ],
-                      _buildWirelessSetupCard(context, provider),
-                      const SizedBox(height: 14),
-                      _buildTailoredNextStepsCard(context),
-                    ],
+                      Card(
+                        margin: EdgeInsets.zero,
+                        clipBehavior: Clip.antiAlias,
+                        child: ExpansionTile(
+                          title: const Text('More setup options'),
+                          subtitle: const Text(
+                            'Wi-Fi and tips for your other apps',
+                          ),
+                          shape: const Border(),
+                          childrenPadding: const EdgeInsets.fromLTRB(
+                            12,
+                            0,
+                            12,
+                            12,
+                          ),
+                          children: [
+                            if (hasQueue && failedApps.isEmpty) ...[
+                              queueCard(),
+                              const SizedBox(height: 14),
+                            ],
+                            ...quickSetup(),
+                          ],
+                        ),
+                      ),
+                    ] else if (!_session.isBatchRunning)
+                      ...quickSetup(),
                   ],
                 ),
               ),
@@ -462,10 +575,21 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                       ),
                     )
                   else
-                    FilledButton.icon(
-                      onPressed: widget.onDone,
-                      icon: const Icon(Icons.check, size: 18),
-                      label: const Text('Done — Go to OpenPelo'),
+                    // Until the rider is ready, the next step is in the card.
+                    ListenableBuilder(
+                      listenable: _session.rideSetup,
+                      builder: (context, _) =>
+                          showRide &&
+                              _session.rideSetup.stage != RideSetupStage.ready
+                          ? OutlinedButton(
+                              onPressed: widget.onDone,
+                              child: const Text('Finish later'),
+                            )
+                          : FilledButton.icon(
+                              onPressed: widget.onDone,
+                              icon: const Icon(Icons.check, size: 18),
+                              label: const Text('Done — Go to OpenPelo'),
+                            ),
                     ),
                 ],
               ),
@@ -734,7 +858,11 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
     );
   }
 
-  Widget _buildDefaultLauncherCard(BuildContext context, AppProvider provider) {
+  Widget _buildDefaultLauncherCard(
+    BuildContext context,
+    AppProvider provider, {
+    bool quiet = false,
+  }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final customLaunchers = _customLaunchers();
@@ -763,7 +891,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '1. Set Default Home Screen',
+                    'Set Default Home Screen',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
@@ -818,8 +946,18 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                 spacing: 10,
                 runSpacing: 8,
                 children: [
-                  for (final launcher in customLaunchers)
+                  for (final (launcher, launcherLabel) in customLaunchers.map(
+                    (launcher) => (launcher, _launcherLabel(launcher)),
+                  ))
                     FilledButton.icon(
+                      // Only the next step should stand out until the rider
+                      // is ready.
+                      style: quiet
+                          ? FilledButton.styleFrom(
+                              backgroundColor: colorScheme.secondaryContainer,
+                              foregroundColor: colorScheme.onSecondaryContainer,
+                            )
+                          : null,
                       onPressed:
                           _settingLauncher ||
                               !_session.belongsTo(provider.selectedDevice) ||
@@ -837,7 +975,9 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                             )
                           : const Icon(Icons.home, size: 18),
                       label: Text(
-                        'Set ${_launcherLabel(launcher)} as Default Home Screen',
+                        launcherLabel == 'Your home screen app'
+                            ? 'Set your home screen app as Default'
+                            : 'Set $launcherLabel as Default Home Screen',
                       ),
                     ),
                 ],
@@ -893,7 +1033,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '2. Wireless Connection (Optional)',
+                    'Wireless Connection (Optional)',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
