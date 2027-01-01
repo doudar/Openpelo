@@ -23,7 +23,7 @@ with other Android tablets, phones, and TVs.
 | App installation | Choose from a catalog tailored to your device or install an APK (Android app file) from your computer. |
 | Installed App Manager | Find, open, stop, reset, or uninstall apps, and save a list of what's installed. |
 | File Manager | Browse device storage, transfer files, and organize files and folders. |
-| Remote screen and media | Use an embedded live screen viewer on desktop, save PNG screenshots, and record video-only MP4 files. |
+| [Remote screen and media](#show-an-android-phone-or-tablet-on-the-peloton) | View and control an Android device live from a computer or Peloton, save PNG screenshots, and record video-only MP4 files. |
 | [Cycling streams](#stream-cycling-apps-to-your-peloton) | Run ROUVY, Zwift or MyWhoosh on your computer and launch each stream from its own Peloton icon. |
 | Device tools | Choose a default launcher, rotate the screen, apply developer settings, and access Peloton-specific tools. |
 | Ready to use | Includes the connection tools you need, with no separate ADB installation. |
@@ -350,9 +350,9 @@ be located with **Open containing folder**.
 ### 5. View, control, and capture the device screen
 
 The home screen's **Media** section groups the save folder and capture
-controls. On supported desktop platforms, **Remote Control** opens a live H.264 screen
-viewer using the bundled scrcpy server. OpenPelo does not capture system audio
-or microphone audio in this first version.
+controls. On Android and supported desktop platforms, **Remote Control** opens
+a live H.264 screen viewer using the bundled scrcpy server. OpenPelo does
+not capture system audio or microphone audio.
 
 | Control | Walkthrough |
 | --- | --- |
@@ -374,6 +374,37 @@ Rotation or an encoder-format change ends the current recording and saves its
 valid portion; start another recording after the screen settles. Closing the
 viewer or the application's window finalizes the recording. A forced termination
 or power loss can leave an unfinished `.partial` file.
+
+#### Show an Android phone or tablet on the Peloton
+
+[Install OpenPelo on the Peloton](#on-the-peloton-tablet) to stream directly
+from an Android 11+ phone or tablet. You don't need a computer during the ride.
+
+1. Connect both devices to the same trusted Wi-Fi network. On the **phone or
+   tablet**, open **Developer options**, turn on [Wireless debugging](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi)
+   and tap **Pair device with pairing code**. Leave the code visible.
+2. On the **Peloton**, open OpenPelo and tap **Mirror Android → New Wi-Fi**.
+   Check that the IP address on the **Ready to pair** tile matches your phone.
+   Tap the tile, enter the six-digit code and tap **Connect**.
+3. When the tile turns green, tap **Done**. In **Mirror Android**, tap the
+   device you want to control.
+
+Tap and swipe on the live H.264 video to control your phone or tablet from
+the Peloton. Tap the upper-right corner to show the controls and close
+the viewer. Audio stays on the phone or tablet. If live video is unavailable,
+OpenPelo falls back to a slower screenshot preview. Apps that block screen
+capture may appear black.
+
+**Wireless debugging grants broad access to your device.** Turn it off on
+the phone or tablet after each ride.
+
+For your next ride, turn **Wireless debugging** back on. Open **Mirror Android**,
+tap **Reconnect** for the saved address or **Check saved devices** if shown,
+then select your device. If its address has changed, use **New Wi-Fi**.
+
+On Pelotons running Android 8+ with a launcher that supports [pinned shortcuts](https://developer.android.com/develop/ui/compose/system/shortcuts/creating-shortcuts),
+tap **Add shortcut** in **Mirror Android** and confirm the request. The icon
+opens the device chooser so you can pick which screen to mirror.
 
 ### 6. Configure the launcher and device tools
 
@@ -446,6 +477,14 @@ such as Lawnchair.
    close the app. Use **Scan again** or **Browse** and check the apps you
    want. On Windows, choose `ZwiftLauncher.exe` for Zwift or scan after
    installing MyWhoosh from Microsoft Store.
+
+   If the connected Peloton remembers this computer in Moonlight and all
+   selected games match the entries in Sunshine’s default app list, OpenPelo
+   goes straight to **Check Moonlight**. Confirm that the games still open
+   in Moonlight. If the pairing has expired or a game is missing, choose
+   **Set up Sunshine** to repair it. A new game or a changed launch path
+   also requires the Sunshine step.
+
 2. In **Set up Sunshine**, install [Sunshine](https://docs.lizardbyte.dev/projects/sunshine/latest/md_docs_2getting__started.html)
    with WinGet on Windows or Homebrew on macOS. On Linux, follow the linked
    distribution instructions and choose a working local executable for each
@@ -471,6 +510,12 @@ such as Lawnchair.
    window and choose **Send PIN**. Skip this if already paired. When Moonlight
    shows your selected games, close the remote viewer, check the confirmation
    box and choose **Create icons**.
+
+OpenPelo checks for existing icons before writing to the Peloton. **Update
+icons** changes the existing OpenPelo Streams icons in place. If Android
+reports a pinned Moonlight shortcut for the same computer and game, OpenPelo
+uses it by default. Select **Also show pinned games in the app drawer** if
+you use a launcher that doesn’t show those pins.
 
 Tap a game icon in the tablet's app drawer to launch that stream. You can
 drag the icons onto your home screen. Keep the computer awake with Sunshine

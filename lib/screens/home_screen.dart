@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
+import '../services/android_mirror_shortcut.dart';
 import '../services/sunshine_install.dart';
+import '../widgets/android_mirror_dialog.dart';
 import '../widgets/log_panel.dart';
 import '../widgets/mcp_server_dialog.dart';
 import '../widgets/app_list_widget.dart';
@@ -33,6 +35,11 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   static final _desktop = !Platform.isAndroid && !Platform.isIOS;
 
+  void _showAndroidMirror() {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    unawaited(showAndroidMirrorDialog(context));
+  }
+
   void _showGameStreams() {
     showDialog<void>(
       context: context,
@@ -42,9 +49,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _streamButton() => FilledButton.icon(
-    onPressed: _showGameStreams,
+    onPressed: Platform.isAndroid ? _showAndroidMirror : _showGameStreams,
     icon: const Icon(Icons.cast_rounded, size: 19),
-    label: const Text('Set up Game Streams'),
+    label: Text(Platform.isAndroid ? 'Mirror Android' : 'Set up Game Streams'),
     style: FilledButton.styleFrom(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       textStyle: Theme.of(
@@ -58,7 +65,17 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     if (_desktop) {
       unawaited(restoreMcpServer(context, context.read<AppProvider>()));
+    } else if (Platform.isAndroid) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) AndroidMirrorShortcut.listen(_showAndroidMirror);
+      });
     }
+  }
+
+  @override
+  void dispose() {
+    if (Platform.isAndroid) AndroidMirrorShortcut.stopListening();
+    super.dispose();
   }
 
   @override
@@ -68,7 +85,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final width = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final compact = width < 600;
-    final toolbarStreams = _desktop && width >= 770 * textScale.clamp(1, 1.6);
+    final showStreams = _desktop || Platform.isAndroid;
+    final toolbarStreams =
+        showStreams && width >= 770 * textScale.clamp(1, 1.6);
 
     return Scaffold(
       appBar: AppBar(
@@ -330,7 +349,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     provider.updateCheckError != null ||
                     provider.isCheckingForUpdate)
                   const SizedBox(height: 10),
-                if (_desktop && !toolbarStreams) ...[
+                if (showStreams && !toolbarStreams) ...[
                   _streamButton(),
                   const SizedBox(height: 12),
                 ],

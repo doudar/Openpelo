@@ -31,6 +31,7 @@ class ScreenMirrorDialog extends StatefulWidget {
 class _ScreenMirrorDialogState extends State<ScreenMirrorDialog>
     with WindowListener {
   final FocusNode _focus = FocusNode();
+  final _viewKey = GlobalKey();
   late final AppProvider _provider;
   late final DeviceModel? _target;
   ScreenStreamController? _stream;
@@ -58,6 +59,7 @@ class _ScreenMirrorDialogState extends State<ScreenMirrorDialog>
   void initState() {
     super.initState();
     _provider = context.read<AppProvider>();
+    _expanded = Platform.isAndroid;
     _target = _provider.selectedDevice;
     _provider.addListener(_deviceChanged);
     if (_desktop) {
@@ -99,11 +101,11 @@ class _ScreenMirrorDialogState extends State<ScreenMirrorDialog>
 
   Future<void> _start() async {
     if (_starting || _closing || !mounted) return;
-    if (!_desktop) {
+    if (!_desktop && !Platform.isAndroid) {
       setState(() {
         _fallback = true;
         _fallbackReason =
-            'Compatibility preview: fast streaming requires desktop OpenPelo.';
+            'Compatibility preview: live streaming requires Android or desktop OpenPelo.';
       });
       return;
     }
@@ -318,7 +320,10 @@ class _ScreenMirrorDialogState extends State<ScreenMirrorDialog>
     if (_fallback) {
       return ScreenshotMirrorDialog(
         reason: _fallbackReason,
-        onTryStreaming: _desktop && !_closing && !_starting ? _start : null,
+        onTryStreaming:
+            (_desktop || Platform.isAndroid) && !_closing && !_starting
+            ? _start
+            : null,
         footer: widget.footer,
       );
     }
@@ -326,238 +331,279 @@ class _ScreenMirrorDialogState extends State<ScreenMirrorDialog>
     final ready = stream?.ready ?? false;
     final recording = stream?.isRecording ?? false;
     final recordingBusy = stream?.recordingBusy ?? false;
+    final fullScreen = Platform.isAndroid && _expanded;
+    final viewport = Focus(
+      key: _viewKey,
+      focusNode: _focus,
+      onKeyEvent: _key,
+      onFocusChange: (focused) {
+        if (!focused && _pointer != null) _pointerUp(_pointer!);
+      },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final viewport = constraints.biggest;
+          return Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (event) => _pointerDown(event, viewport),
+            onPointerMove: (event) => _pointerMove(event, viewport),
+            onPointerUp: (event) => _pointerUp(event.pointer),
+            onPointerCancel: (event) => _pointerUp(event.pointer),
+            onPointerSignal: (event) {
+              if (event is! PointerScrollEvent) return;
+              final point = _map(event.localPosition, viewport);
+              if (point == null) return;
+              final size = stream!.videoSize;
+              _input(
+                (stream) => stream.service.injectScroll(
+                  x: point.dx.round(),
+                  y: point.dy.round(),
+                  vertical: (-event.scrollDelta.dy / 100)
+                      .clamp(-1, 1)
+                      .toDouble(),
+                  horizontal: (-event.scrollDelta.dx / 100)
+                      .clamp(-1, 1)
+                      .toDouble(),
+                  videoWidth: size.width.round(),
+                  videoHeight: size.height.round(),
+                ),
+                disposable: true,
+              );
+            },
+            child: ColoredBox(
+              color: Colors.black,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (stream?.videoController != null)
+                    IgnorePointer(
+                      child: Video(
+                        controller: stream!.videoController!,
+                        controls: NoVideoControls,
+                        resumeUponEnteringForegroundMode: Platform.isAndroid,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                  if (!ready)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_starting || _closing)
+                              const CircularProgressIndicator(),
+                            const SizedBox(height: 10),
+                            Text(
+                              _closing
+                                  ? 'Saving recording and closing…'
+                                  : stream?.error ??
+                                        'Connecting to the device…',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                            if (!_starting &&
+                                !_closing &&
+                                stream?.error != null)
+                              TextButton(
+                                onPressed: _start,
+                                child: const Text('Reconnect'),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) unawaited(_close());
+        if (didPop) return;
+        if (fullScreen) {
+          setState(() => _expanded = false);
+        } else {
+          unawaited(_close());
+        }
       },
-      child: DraggableDialog(
-        width: _expanded ? double.infinity : 1100,
-        height: _expanded ? double.infinity : 760,
-        footer: widget.footer,
-        title: const Text(
-          'Remote screen',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-        actions: [
-          IconButton(
-            tooltip: _expanded ? 'Restore viewer size' : 'Expand viewer',
-            onPressed: () => setState(() => _expanded = !_expanded),
-            icon: Icon(_expanded ? Icons.fullscreen_exit : Icons.fullscreen),
-          ),
-          IconButton(
-            tooltip: 'Close viewer',
-            onPressed: _closing ? null : _close,
-            icon: const Icon(Icons.close),
-          ),
-        ],
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 130),
-                child: SingleChildScrollView(
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 260,
-                        child: DropdownButtonFormField<ScreenStreamQuality>(
-                          initialValue: _quality,
-                          decoration: const InputDecoration(
-                            labelText: 'Video quality',
-                          ),
-                          isExpanded: true,
-                          items: [
-                            for (final quality in ScreenStreamQuality.values)
-                              DropdownMenuItem(
-                                value: quality,
-                                child: Text(quality.label),
-                              ),
-                          ],
-                          onChanged:
-                              _starting ||
-                                  _closing ||
-                                  recording ||
-                                  recordingBusy
-                              ? null
-                              : (quality) {
-                                  if (quality == null || quality == _quality) {
-                                    return;
-                                  }
-                                  setState(() => _quality = quality);
-                                  unawaited(_start());
-                                },
-                        ),
-                      ),
-                      FilledButton.icon(
-                        onPressed: !ready || recordingBusy || _closing
-                            ? null
-                            : () async {
-                                if (recording) {
-                                  await stream!.stopRecording();
-                                } else {
-                                  await stream!.startRecording();
-                                }
-                              },
-                        icon: Icon(
-                          recording ? Icons.stop : Icons.fiber_manual_record,
-                        ),
-                        label: Text(
-                          recording
-                              ? 'Stop ${_elapsed(stream!.recordingElapsed)}'
-                              : 'Record MP4',
-                        ),
-                      ),
-                      TextButton.icon(
-                        onPressed: ready ? _provider.takeScreenshot : null,
-                        icon: const Icon(Icons.camera_alt_outlined),
-                        label: const Text('Screenshot'),
-                      ),
-                      TextButton(
-                        onPressed: _starting || _closing ? null : _useFallback,
-                        child: const Text('Compatibility mode'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: Focus(
-                  focusNode: _focus,
-                  onKeyEvent: _key,
-                  onFocusChange: (focused) {
-                    if (!focused && _pointer != null) _pointerUp(_pointer!);
-                  },
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final viewport = constraints.biggest;
-                      return Listener(
-                        behavior: HitTestBehavior.opaque,
-                        onPointerDown: (event) => _pointerDown(event, viewport),
-                        onPointerMove: (event) => _pointerMove(event, viewport),
-                        onPointerUp: (event) => _pointerUp(event.pointer),
-                        onPointerCancel: (event) => _pointerUp(event.pointer),
-                        onPointerSignal: (event) {
-                          if (event is! PointerScrollEvent) return;
-                          final point = _map(event.localPosition, viewport);
-                          if (point == null) return;
-                          final size = stream!.videoSize;
-                          _input(
-                            (stream) => stream.service.injectScroll(
-                              x: point.dx.round(),
-                              y: point.dy.round(),
-                              vertical: (-event.scrollDelta.dy / 100)
-                                  .clamp(-1, 1)
-                                  .toDouble(),
-                              horizontal: (-event.scrollDelta.dx / 100)
-                                  .clamp(-1, 1)
-                                  .toDouble(),
-                              videoWidth: size.width.round(),
-                              videoHeight: size.height.round(),
-                            ),
-                            disposable: true,
-                          );
-                        },
-                        child: ColoredBox(
-                          color: Colors.black,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              if (stream?.videoController != null)
-                                IgnorePointer(
-                                  child: Video(
-                                    controller: stream!.videoController!,
-                                    controls: NoVideoControls,
-                                    fit: BoxFit.contain,
-                                  ),
-                                ),
-                              if (!ready)
-                                Center(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (_starting || _closing)
-                                          const CircularProgressIndicator(),
-                                        const SizedBox(height: 10),
-                                        Text(
-                                          _closing
-                                              ? 'Saving recording and closing…'
-                                              : stream?.error ??
-                                                    'Connecting to the Peloton…',
-                                          textAlign: TextAlign.center,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        if (!_starting &&
-                                            !_closing &&
-                                            stream?.error != null)
-                                          TextButton(
-                                            onPressed: _start,
-                                            child: const Text('Reconnect'),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 2,
-                alignment: WrapAlignment.center,
+      child: fullScreen
+          ? Dialog.fullscreen(
+              backgroundColor: Colors.black,
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  for (final item in [
-                    (4, Icons.arrow_back, 'Back'),
-                    (3, Icons.home_outlined, 'Home'),
-                    (187, Icons.crop_square, 'Recents'),
-                  ])
-                    TextButton.icon(
-                      onPressed: ready
-                          ? () => _input((stream) => stream.key(item.$1))
-                          : null,
-                      icon: Icon(item.$2, size: 18),
-                      label: Text(item.$3),
+                  viewport,
+                  Positioned(
+                    right: 8,
+                    top: 8,
+                    child: IconButton.filled(
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black54,
+                        foregroundColor: Colors.white,
+                      ),
+                      tooltip: 'Show mirror controls',
+                      icon: const Icon(Icons.fullscreen_exit),
+                      onPressed: () => setState(() => _expanded = false),
                     ),
-                  TextButton.icon(
-                    onPressed: stream?.lastRecordingPath == null
-                        ? null
-                        : () => _provider.openSaveLocation(
-                            path: p.dirname(stream!.lastRecordingPath!),
-                          ),
-                    icon: const Icon(Icons.folder_outlined, size: 18),
-                    label: const Text('Recordings'),
                   ),
                 ],
               ),
-              Text(
-                stream?.recordingMessage ??
-                    (recording && stream!.recordedFrames == 0
-                        ? 'Waiting for a video keyframe…'
-                        : 'Click, drag, scroll or type • MP4 recordings contain screen video only'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
+            )
+          : DraggableDialog(
+              width: _expanded ? double.infinity : 1100,
+              height: _expanded ? double.infinity : 760,
+              footer: widget.footer,
+              title: const Text(
+                'Remote screen',
+                style: TextStyle(fontWeight: FontWeight.w600),
               ),
-              const ProtectedVideoHint(),
-            ],
-          ),
-        ),
-      ),
+              actions: [
+                IconButton(
+                  tooltip: _expanded ? 'Restore viewer size' : 'Expand viewer',
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  icon: Icon(
+                    _expanded ? Icons.fullscreen_exit : Icons.fullscreen,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close viewer',
+                  onPressed: _closing ? null : _close,
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 130),
+                      child: SingleChildScrollView(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: 260,
+                              child:
+                                  DropdownButtonFormField<ScreenStreamQuality>(
+                                    initialValue: _quality,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Video quality',
+                                    ),
+                                    isExpanded: true,
+                                    items: [
+                                      for (final quality
+                                          in ScreenStreamQuality.values)
+                                        DropdownMenuItem(
+                                          value: quality,
+                                          child: Text(quality.label),
+                                        ),
+                                    ],
+                                    onChanged:
+                                        _starting ||
+                                            _closing ||
+                                            recording ||
+                                            recordingBusy
+                                        ? null
+                                        : (quality) {
+                                            if (quality == null ||
+                                                quality == _quality) {
+                                              return;
+                                            }
+                                            setState(() => _quality = quality);
+                                            unawaited(_start());
+                                          },
+                                  ),
+                            ),
+                            FilledButton.icon(
+                              onPressed: !ready || recordingBusy || _closing
+                                  ? null
+                                  : () async {
+                                      if (recording) {
+                                        await stream!.stopRecording();
+                                      } else {
+                                        await stream!.startRecording();
+                                      }
+                                    },
+                              icon: Icon(
+                                recording
+                                    ? Icons.stop
+                                    : Icons.fiber_manual_record,
+                              ),
+                              label: Text(
+                                recording
+                                    ? 'Stop ${_elapsed(stream!.recordingElapsed)}'
+                                    : 'Record MP4',
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: ready
+                                  ? _provider.takeScreenshot
+                                  : null,
+                              icon: const Icon(Icons.camera_alt_outlined),
+                              label: const Text('Screenshot'),
+                            ),
+                            TextButton(
+                              onPressed: _starting || _closing
+                                  ? null
+                                  : _useFallback,
+                              child: const Text('Compatibility mode'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(child: viewport),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 2,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        for (final item in [
+                          (4, Icons.arrow_back, 'Back'),
+                          (3, Icons.home_outlined, 'Home'),
+                          (187, Icons.crop_square, 'Recents'),
+                        ])
+                          TextButton.icon(
+                            onPressed: ready
+                                ? () => _input((stream) => stream.key(item.$1))
+                                : null,
+                            icon: Icon(item.$2, size: 18),
+                            label: Text(item.$3),
+                          ),
+                        TextButton.icon(
+                          onPressed: stream?.lastRecordingPath == null
+                              ? null
+                              : () => _provider.openSaveLocation(
+                                  path: p.dirname(stream!.lastRecordingPath!),
+                                ),
+                          icon: const Icon(Icons.folder_outlined, size: 18),
+                          label: const Text('Recordings'),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      stream?.recordingMessage ??
+                          (recording && stream!.recordedFrames == 0
+                              ? 'Waiting for a video keyframe…'
+                              : Platform.isAndroid
+                              ? 'Tap or swipe to control the device • Audio stays on the source'
+                              : 'Click, drag, scroll or type • MP4 recordings contain screen video only'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const ProtectedVideoHint(),
+                  ],
+                ),
+              ),
+            ),
     );
   }
 }

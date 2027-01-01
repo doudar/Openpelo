@@ -43,6 +43,7 @@ final kindle = DeviceModel(
 
 class FakeAdb extends AdbService {
   final List<String> calls = [];
+  bool mobile = false;
   String expectedIdentity = identityKey;
   bool listenerEnabled = false;
   bool reachable = true;
@@ -56,7 +57,7 @@ class FakeAdb extends AdbService {
   FakeAdb() : super(onLog: (_, _) {});
 
   @override
-  bool get isMobile => false;
+  bool get isMobile => mobile;
 
   @override
   Future<bool> isExpectedDevice(String serial, String id) async {
@@ -123,6 +124,106 @@ void main() {
       },
       onBusy: busy.add,
       now: () => clock,
+    );
+  });
+
+  group('mobile hosts', () {
+    final logs = <String>[];
+
+    WirelessConnectionManager mobileManager({bool android = true}) =>
+        WirelessConnectionManager(
+          androidHost: android,
+          adb: adb,
+          save: (data) async => saved.add(data),
+          onBusy: busy.add,
+        );
+
+    setUp(() {
+      logs.clear();
+      adb.mobile = true;
+      adb.onLog = (message, tag) => logs.add(message);
+    });
+
+    test(
+      'Android remembers and retries only on explicit user actions',
+      () async {
+        final original = mobileManager();
+        final device = peloton(port: '39001');
+        expect(await original.maintain([device]), isFalse);
+        expect(adb.calls, isEmpty);
+        expect(await original.rememberConnected(device), isTrue);
+        expect(adb.calls, ['verify $ip:39001 $identityKey']);
+        expect(jsonDecode(saved.single), {identityKey: tlsTarget('39001')});
+        original.dispose();
+
+        final restored = mobileManager()..restore(saved.single);
+        adb.calls.clear();
+        adb.services = [service('45002')];
+        expect(await restored.maintain([]), isFalse);
+        expect(await restored.retryAddress('192.168.1.20', []), isFalse);
+        expect(adb.calls, isEmpty);
+        expect(await restored.retryAddress(ip, []), isTrue);
+        expect(adb.calls, [
+          'discover',
+          'connect $ip:45002',
+          'verify $ip:45002 $identityKey',
+        ]);
+        expect(jsonDecode(saved.last), {identityKey: tlsTarget('45002')});
+        expect(restored.verifiedAddressFor(peloton(port: '45002')), ip);
+        expect(logs.join().toLowerCase(), isNot(contains('automatic')));
+        expect(busy, [true, false, true, false]);
+      },
+    );
+
+    test(
+      'Android never saves a connection with a mismatched identity',
+      () async {
+        final mobile = mobileManager();
+        adb.wrongEndpoint = true;
+        expect(await mobile.rememberConnected(peloton(port: '39001')), isFalse);
+        expect(adb.calls, ['verify $ip:39001 $identityKey']);
+        expect(saved, isEmpty);
+        expect(logs.single, contains('Could not save'));
+      },
+    );
+
+    test(
+      'Android rejects a reassigned address and invalidates stale verification',
+      () async {
+        final mobile = mobileManager();
+        final device = peloton(port: '39001');
+        expect(await mobile.rememberConnected(device), isTrue);
+        expect(mobile.verifiedAddressFor(device), ip);
+        adb.calls.clear();
+        adb.wrongEndpoint = true;
+        expect(await mobile.retryAddress(ip, []), isFalse);
+        expect(mobile.verifiedAddressFor(device), isNull);
+        expect(await mobile.maintain([]), isFalse);
+        expect(adb.calls, [
+          'discover',
+          'connect $ip:39001',
+          'verify $ip:39001 $identityKey',
+          'disconnect $ip:39001',
+        ]);
+        expect(saved, hasLength(1));
+        expect(logs.last, contains('Could not reconnect'));
+        expect(logs.join().toLowerCase(), isNot(contains('automatic')));
+      },
+    );
+
+    test(
+      'iOS continues to skip automatic and explicit saved connections',
+      () async {
+        final mobile = mobileManager(android: false)
+          ..restore(jsonEncode({identityKey: tlsTarget('39001')}));
+        expect(await mobile.maintain([]), isFalse);
+        expect(await mobile.rememberConnected(peloton(port: '39001')), isFalse);
+        expect(await mobile.retryAddress(ip, []), isFalse);
+        expect(adb.calls, isEmpty);
+        expect(busy, isEmpty);
+        expect(saved, isEmpty);
+        expect(logs, isEmpty);
+      },
     );
   });
 

@@ -11,6 +11,7 @@ class WirelessConnectionManager {
   final Future<void> Function(String) save;
   final void Function(bool) onBusy;
   final DateTime Function() now;
+  final bool _androidHost;
   final _addresses = <String, ({String ip, String? port})>{};
   final Map<String, String> _verifiedSerials = {};
   final Map<String, DateTime> _retryAt = {};
@@ -23,7 +24,9 @@ class WirelessConnectionManager {
     required this.save,
     required this.onBusy,
     DateTime Function()? now,
-  }) : now = now ?? DateTime.now;
+    bool? androidHost,
+  }) : now = now ?? DateTime.now,
+       _androidHost = androidHost ?? Platform.isAndroid;
 
   void restore(String? data) {
     if (data == null) return;
@@ -135,10 +138,13 @@ class WirelessConnectionManager {
     String? retryIp,
     bool onlineOnly = false,
   }) async {
-    if (!_active || _running || adb.isMobile) return false;
+    if (!_active || _running) return false;
+    final automatic = retryIp == null && !onlineOnly;
+    // Android's native ADB client supports explicit connections. Never open
+    // transports from a mobile heartbeat or use the iOS client for retries.
+    if (adb.isMobile && (automatic || !_androidHost)) return false;
     final unique = rememberedAddresses;
     if (retryIp != null && !unique.contains(retryIp)) return false;
-    final automatic = retryIp == null && !onlineOnly;
     _running = true;
     try {
       final candidates = <String, DeviceModel>{};
@@ -185,8 +191,22 @@ class WirelessConnectionManager {
         if (automatic && retry != null && now().isBefore(retry)) continue;
         onBusy(true);
         try {
+          // A failed manual retry must not inherit an earlier verification
+          // of the same endpoint. Mobile has no automatic cache refresh.
+          if (adb.isMobile) _verifiedSerials.remove(id);
           return await _maintainDevice(id, device, devices, retryIp);
         } catch (error) {
+          if (adb.isMobile) {
+            if (_active) {
+              adb.onLog(
+                onlineOnly
+                    ? 'Could not save the Wi-Fi connection. ($error)'
+                    : 'Could not reconnect to the saved device. ($error)',
+                'info',
+              );
+            }
+            return false;
+          }
           final failures = (_failures[id] ?? 0) + 1;
           _failures[id] = failures;
           // 10, 20, 40, 80, 160, then 300 seconds; no overlapping retries.
@@ -271,7 +291,9 @@ class WirelessConnectionManager {
     _failures.remove(id);
     _retryAt.remove(id);
     adb.onLog(
-      'Connected at $endpoint. Automatic reconnection is ready.',
+      adb.isMobile
+          ? 'Verified Wi-Fi connection at $endpoint.'
+          : 'Connected at $endpoint. Automatic reconnection is ready.',
       'info',
     );
     return true;
