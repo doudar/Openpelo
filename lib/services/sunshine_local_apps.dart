@@ -107,7 +107,8 @@ class SunshineLocalApps {
       throw const FileSystemException('Oversized Sunshine file');
     }
     final contents = await file.readAsString();
-    if (await file.lastModified() != stat.modified) {
+    // lastModified() drops milliseconds on Linux, so compare two stat() calls.
+    if ((await file.stat()).modified != stat.modified) {
       throw const FileSystemException('Sunshine file changed during discovery');
     }
     return contents;
