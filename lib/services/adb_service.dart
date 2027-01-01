@@ -735,6 +735,9 @@ class AdbService {
     }
   }
 
+  static const _remoteApkDir = '/data/local/tmp';
+  static final _remoteApkName = RegExp(r'^\.openpelo-install-(\d+)\.apk$');
+
   /// Installs like [installApk], but copies the APK to the device first so the
   /// transfer can be measured. `adb install` reports nothing until it exits.
   ///
@@ -749,8 +752,9 @@ class AdbService {
   }) async {
     if (isMobile) return installApk(serial, apkPath);
 
+    await _removeStaleApks(serial);
     final stamp = DateTime.now().microsecondsSinceEpoch;
-    final remotePath = '/data/local/tmp/.openpelo-install-$stamp.apk';
+    final remotePath = '$_remoteApkDir/.openpelo-install-$stamp.apk';
     String? output;
     try {
       onBytes(0);
@@ -847,6 +851,31 @@ class AdbService {
             '$unsupportedOption; retrying with older-device flags.',
         'info',
       );
+    }
+  }
+
+  /// Removes copies left behind when OpenPelo or the connection stopped during
+  /// an install. Recent ones may belong to another OpenPelo, so they are kept.
+  Future<void> _removeStaleApks(String serial) async {
+    try {
+      final list = await runAdbCommand(
+        ['-s', serial, 'shell', 'ls', '-a', _remoteApkDir],
+        allowFailure: true,
+        timeout: const Duration(seconds: 15),
+        logOutput: false,
+      );
+      final cutoff = DateTime.now()
+          .subtract(const Duration(hours: 1))
+          .microsecondsSinceEpoch;
+      for (final name in list.stdout.toString().split(RegExp(r'\s+'))) {
+        final stamp = _remoteApkName.firstMatch(name)?.group(1);
+        final created = stamp == null ? null : int.tryParse(stamp);
+        if (created != null && created < cutoff) {
+          await _removeRemoteApk(serial, '$_remoteApkDir/$name');
+        }
+      }
+    } catch (_) {
+      // Leftover copies only waste space. Continue with the install.
     }
   }
 

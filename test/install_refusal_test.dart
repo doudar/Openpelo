@@ -78,6 +78,9 @@ void main() {
     });
   });
 
+  // These tests use a shell script as ADB.
+  if (Platform.isWindows) return;
+
   group('stalled installs', () {
     late Directory temp;
     late File installPid;
@@ -155,5 +158,5 @@ echo "\$*" >> "${temp.path}/commands"
       Process.killPid(int.parse((await installPid.readAsString()).trim()));
       expect(await install, isNot(installRefusedMessage));
     });
-  }, skip: Platform.isWindows ? 'Uses a shell script as ADB.' : false);
+  });
 }

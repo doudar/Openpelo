@@ -29,6 +29,7 @@ class _Adb extends AdbService {
   ProcessResult Function() stat = () => _ok('25\r\n');
   ProcessResult streamed = _ok('Success');
   bool failCleanup = false;
+  ProcessResult Function() list = _ok;
 
   /// The first argument after the serial, or the shell command it runs.
   List<String> get steps => [
@@ -46,6 +47,7 @@ class _Adb extends AdbService {
     bool logOutput = true,
   }) async {
     if (args.contains('stat')) return stat();
+    if (args.contains('ls')) return list();
     commands.add(args);
     switch (args[2]) {
       case 'push':
@@ -181,6 +183,26 @@ void main() {
       expect(adb.steps, ['push', 'rm']);
     });
 
+    test('removes only old leftover copies before sending', () async {
+      String copy(Duration age) {
+        final stamp = DateTime.now().subtract(age).microsecondsSinceEpoch;
+        return '.openpelo-install-$stamp.apk';
+      }
+
+      final old = copy(const Duration(hours: 2));
+      final recent = copy(const Duration(minutes: 5));
+      adb.list = () => _ok('.\r\n..\r\n$old\r\n$recent\r\nother.apk\r\n');
+      expect(await install(), 'Success');
+      expect(adb.steps, ['rm', 'push', 'pm', 'rm']);
+      expect(adb.commands.first.last, '/data/local/tmp/$old');
+    });
+
+    test('installs when leftover copies cannot be listed', () async {
+      adb.list = () => throw TimeoutException('ls');
+      expect(await install(), 'Success');
+      expect(adb.steps, ['push', 'pm', 'rm']);
+    });
+
     test('a failed cleanup is logged but keeps the install result', () async {
       adb.failCleanup = true;
       expect(await install(), 'Success');
@@ -223,12 +245,35 @@ void main() {
         return _ok();
       };
       expect(await provider.installLocalApk((_) async => false), isTrue);
-      expect(states.map((state) => state?.value), [null, 0, .25, null, null]);
+      expect(states.map((state) => state?.value), [
+        null,
+        null,
+        .25,
+        null,
+        null,
+      ]);
       expect(states[2]!.label, startsWith('Sending app.apk to '));
       expect(states[3]!.label, 'Installing app.apk…');
       expect(states.last, isNull);
       expect(transfers().single.message, contains('100%'));
       expect(provider.isBusy, isFalse);
+    });
+
+    test('shows no percentage when the size is unavailable', () async {
+      addTearDown(provider.dispose);
+      adb.stat = () => _fail('stat: not found');
+      adb.push = () async {
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        expect(transfers().single.message, isNot(contains('%')));
+        return _ok();
+      };
+      expect(await provider.installLocalApk((_) async => false), isTrue);
+      expect(states.map((state) => state?.value), everyElement(isNull));
+      expect(
+        states.map((state) => state?.label),
+        contains(startsWith('Sending app.apk to ')),
+      );
+      expect(transfers().single.message, contains('100%'));
     });
 
     test('a failed copy is marked failed in the log', () async {

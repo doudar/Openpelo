@@ -1523,13 +1523,15 @@ class AppProvider with ChangeNotifier {
         onBytes: (bytes) {
           var progress = transfer;
           if (progress == null) {
-            progress = transfer = DownloadProgress(totalBytes: total);
+            progress = transfer = DownloadProgress();
             _onLog('Sending $filename', 'upload', progress: progress);
           }
-          progress.receive(bytes);
+          // Some devices can't report the size, so a percentage waits for it.
+          final measured = bytes > 0 && total > 0;
+          progress.receive(bytes, measured ? total : null);
           _setLocalApkInstall((
             label: 'Sending $filename to ${target.displayName}…',
-            value: total > 0 ? (bytes / total).clamp(0.0, 1.0) : null,
+            value: measured ? (bytes / total).clamp(0.0, 1.0) : null,
           ));
         },
         onCopied: (success) {
