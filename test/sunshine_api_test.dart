@@ -74,6 +74,18 @@ void main() {
     }
   });
 
+  test('read-only discovery can identify the host during a ride', () async {
+    final api = _api(
+      (_) => http.Response(
+        '<root status_code="200"><uniqueid>$_uuid</uniqueid>'
+        '<state>SUNSHINE_SERVER_BUSY</state></root>',
+        200,
+      ),
+    );
+    expect(await api.hostUuid(requireIdle: false), _uuid);
+    await expectLater(api.hostUuid(), throwsA(isA<SunshineException>()));
+  });
+
   test(
     'creates detached apps, handles resorting, updates only managed commands and is idempotent',
     () async {

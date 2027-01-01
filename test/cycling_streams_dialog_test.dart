@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openpelo/models/device_model.dart';
 import 'package:openpelo/providers/app_provider.dart';
+import 'package:openpelo/services/moonlight_shortcuts.dart';
 import 'package:openpelo/services/sunshine_api.dart';
 import 'package:openpelo/services/sunshine_install.dart';
 import 'package:openpelo/theme/app_theme.dart';
@@ -23,6 +24,29 @@ class _Tablet extends AppProvider {
   Map<String, int>? icons;
   String? host;
   DeviceModel? mirrored;
+  MoonlightShortcuts shortcuts = const MoonlightShortcuts();
+
+  @override
+  Future<SavedStreams?> savedStreams(
+    DeviceModel target,
+    Map<String, String> commands,
+  ) async {
+    expect(commands, {'Zwift': r'"C:\Zwift\ZwiftLauncher.exe"'});
+    if (!shortcuts.hasHost) return null;
+    return SavedStreams(await _Host().hostUuid(), 'RIDE-PC', {
+      'Zwift': 1355699539,
+    }, shortcuts);
+  }
+
+  @override
+  Future<MoonlightShortcuts> streamShortcuts(
+    DeviceModel target,
+    String uuid,
+  ) async {
+    expect(target, selectedDevice);
+    expect(uuid, await _Host().hostUuid());
+    return shortcuts;
+  }
 
   @override
   Never createScreenStream({required int maxSize, required int bitRate}) {
@@ -48,7 +72,7 @@ class _Tablet extends AppProvider {
     String uuid,
     Map<String, int> games,
   ) async {
-    expect(target, prepared);
+    expect(target, selectedDevice);
     icons = games;
     host = uuid;
   }
@@ -92,7 +116,8 @@ class _Host implements SunshineApi {
   Map<String, String>? saved;
 
   @override
-  Future<String> hostUuid() async => '11111111-2222-3333-4444-555555555555';
+  Future<String> hostUuid({bool requireIdle = true}) async =>
+      '11111111-2222-3333-4444-555555555555';
 
   @override
   Future<Map<String, int>> configureApps(Map<String, String> commands) async {
@@ -162,6 +187,90 @@ void main() {
     await tap(tester, 'Configure Sunshine');
     expect(api.saved, {'Zwift (OpenPelo)': r'"C:\Zwift\ZwiftLauncher.exe"'});
   }
+
+  testWidgets('reuses a saved PC and updates the fixed app drawer icons', (
+    tester,
+  ) async {
+    app.shortcuts = const MoonlightShortcuts(
+      hasHost: true,
+      launcherGames: {'Zwift'},
+    );
+    await show(tester);
+    await tap(tester, 'Continue');
+    expect(find.text('Check Moonlight'), findsOneWidget);
+    expect(find.textContaining('RIDE-PC'), findsOneWidget);
+    expect(find.text('Configure Sunshine'), findsNothing);
+    expect(find.text('Send PIN'), findsNothing);
+    expect(find.textContaining('updated in place'), findsOneWidget);
+    expect(app.prepared, isNull);
+    await tap(tester, 'Open Remote');
+    expect(find.byType(ScreenMirrorDialog), findsOneWidget);
+    expect(find.text('Send PIN'), findsNothing);
+    await tester.tap(find.byTooltip('Close viewer'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'I can see the selected games in Moonlight');
+    await tap(tester, 'Update icons');
+    expect(app.icons, {'Zwift': 1355699539});
+    expect(api.saved, isNull);
+    expect(installer.installed, isFalse);
+  });
+
+  testWidgets(
+    'a saved computer can be repaired or rechecked on a different tablet',
+    (tester) async {
+      app.shortcuts = const MoonlightShortcuts(hasHost: true);
+      await show(tester);
+      await tap(tester, 'Continue');
+      await tap(tester, 'I can see the selected games in Moonlight');
+      app.switchDevice(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Open Remote'), findsNothing);
+      expect(find.textContaining('selected Peloton changed'), findsOneWidget);
+      await tap(tester, 'Back');
+      expect(find.text('Choose your cycling apps'), findsOneWidget);
+      app.switchDevice(_peloton);
+      await tap(tester, 'Continue');
+      await tap(tester, 'Set up Sunshine');
+      expect(find.text('Configure Sunshine'), findsOneWidget);
+      expect(app.icons, isNull);
+    },
+  );
+
+  for (final alsoAdd in [false, true]) {
+    testWidgets('pinned games require opt-in for app drawer icons ($alsoAdd)', (
+      tester,
+    ) async {
+      app.shortcuts = const MoonlightShortcuts(
+        hasHost: true,
+        pinnedIds: {1355699539},
+      );
+      await show(tester);
+      await tap(tester, 'Continue');
+      if (alsoAdd) {
+        await tap(tester, 'Also show pinned games in the app drawer');
+      }
+      await tap(tester, 'I can see the selected games in Moonlight');
+      await tap(tester, alsoAdd ? 'Create icons' : 'Use existing shortcuts');
+      expect(app.icons, alsoAdd ? {'Zwift': 1355699539} : null);
+      expect(
+        find.text(alsoAdd ? 'Stream icons installed' : 'Streams ready'),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets('checks again for pins added in Remote before writing', (
+    tester,
+  ) async {
+    await show(tester);
+    await configure(tester);
+    await tap(tester, 'Set up Moonlight');
+    app.shortcuts = const MoonlightShortcuts(pinnedIds: {1355699539});
+    await tap(tester, 'I can see the selected games in Moonlight');
+    await tap(tester, 'Create icons');
+    expect(app.icons, isNull);
+    expect(find.text('Streams ready'), findsOneWidget);
+  });
 
   testWidgets('offers official downloads, validates paths and rescans', (
     tester,

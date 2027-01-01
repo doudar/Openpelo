@@ -41,7 +41,7 @@ class SunshineApi {
 
   // This is the same public ID Moonlight stores after discovering a PC.
   // The GameStream endpoint uses HTTP, so never send Web UI credentials here.
-  Future<String> hostUuid() async {
+  Future<String> hostUuid({bool requireIdle = true}) async {
     final xml = await _request('/serverinfo');
     final id = RegExp(
       r'<uniqueid>([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})</uniqueid>',
@@ -59,7 +59,7 @@ class SunshineApi {
         .replaceAll('&lt;', '<')
         .replaceAll('&gt;', '>')
         .replaceAll('&amp;', '&');
-    if (xml.contains('<state>SUNSHINE_SERVER_BUSY</state>')) {
+    if (requireIdle && xml.contains('<state>SUNSHINE_SERVER_BUSY</state>')) {
       throw const SunshineException(
         'Quit the active Moonlight session before setting up streaming.',
       );
@@ -77,16 +77,16 @@ class SunshineApi {
           entry.value.trim().isEmpty) {
         throw const SunshineException('Choose a valid app and launch command.');
       }
-      ids[entry.key] = _appId(entry.key);
+      ids[entry.key] = appId(entry.key);
     }
     var apps = await _apps();
     // Check the entire selection for conflicts before making any changes.
     for (final name in commands.keys) {
-      _managedIndex(apps, name);
+      managedIndex(apps, name);
     }
     for (final entry in commands.entries) {
       final name = entry.key;
-      final index = _managedIndex(apps, name);
+      final index = managedIndex(apps, name);
       if (index != -1 && apps[index]['detached'].single == entry.value) {
         continue;
       }
@@ -105,7 +105,7 @@ class SunshineApi {
       }
       // Sunshine sorts by name on each save, invalidating the old indices.
       apps = await _apps();
-      final saved = _managedIndex(apps, name);
+      final saved = managedIndex(apps, name);
       if (saved == -1 || apps[saved]['detached'].single != entry.value) {
         throw SunshineException(
           'Sunshine did not retain the launch command for $name.',
@@ -130,18 +130,18 @@ class SunshineApi {
 
   // Sunshine src/process.cpp, calculate_app_id. Covers and duplicate IDs
   // change this calculation, so never guess an ID for such an entry.
-  static int _appId(String name) =>
+  static int appId(String name) =>
       getCrc32(utf8.encode(name)).toSigned(32).abs();
 
-  static int _managedIndex(List<Map<String, dynamic>> apps, String name) {
-    final id = _appId(name);
+  static int managedIndex(List<Map<String, dynamic>> apps, String name) {
+    final id = appId(name);
     if (id < 1 || id > 0x7fffffff) {
       throw SunshineException('Unsupported Sunshine application ID for $name.');
     }
     var index = -1;
     for (final (i, app) in apps.indexed) {
       final other = app['name'] as String;
-      if (_appId(other) != id) continue;
+      if (appId(other) != id) continue;
       final detached = app['detached'];
       if (other != name ||
           index != -1 ||

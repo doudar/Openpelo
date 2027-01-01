@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/device_model.dart';
 import '../providers/app_provider.dart';
+import '../services/moonlight_shortcuts.dart';
 import '../services/sunshine_api.dart';
 import '../services/sunshine_install.dart';
 import 'draggable_dialog.dart';
@@ -46,6 +47,18 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
   bool get _busy => _progress != null;
 
   SunshineApi? _api;
+  String? _savedHost;
+  MoonlightShortcuts _shortcuts = const MoonlightShortcuts();
+  bool _includePinned = false;
+  Map<String, int> get _launcherGames => {
+    for (final game in _ids.entries)
+      if (_includePinned || !_shortcuts.pinnedIds.contains(game.value))
+        game.key: game.value,
+  };
+  List<String> get _pinned => [
+    for (final game in _ids.entries)
+      if (_shortcuts.pinnedIds.contains(game.value)) game.key,
+  ];
   String _uuid = '';
   Map<String, int> _ids = {};
   String? _addresses;
@@ -97,6 +110,11 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
       _target = null;
       _confirmed = false;
       _addresses = null;
+      if (step != _Step.done) {
+        _savedHost = null;
+        _shortcuts = const MoonlightShortcuts();
+        _includePinned = false;
+      }
       _pin.clear();
       if (step != _Step.peloton) {
         _api?.close();
@@ -137,7 +155,7 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
     final commands = <String, String>{};
     for (final game in _selected) {
       try {
-        commands['$game (OpenPelo)'] = await _install.launchCommand(
+        commands[game] = await _install.launchCommand(
           _paths[game]!.text.trim(),
         );
       } on FormatException catch (e) {
@@ -145,6 +163,26 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
       }
     }
     return commands;
+  }
+
+  Future<void> _checkSetup(AppProvider app) async {
+    final commands = await _commands();
+    if (!mounted) return;
+    final device = app.selectedDevice;
+    final saved = device == null
+        ? null
+        : await app.savedStreams(device, commands);
+    if (!mounted) return;
+    if (saved == null || device != app.selectedDevice) {
+      _go(_Step.sunshine);
+      return;
+    }
+    _go(_Step.peloton);
+    _savedHost = saved.hostName ?? 'this computer';
+    _target = device;
+    _uuid = saved.uuid;
+    _ids = saved.games;
+    _shortcuts = saved.shortcuts;
   }
 
   Future<void> _configure() async {
@@ -158,7 +196,10 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
     try {
       _uuid = await api.hostUuid();
       if (!mounted) return;
-      final ids = await api.configureApps(commands);
+      final ids = await api.configureApps({
+        for (final entry in commands.entries)
+          '${entry.key} (OpenPelo)': entry.value,
+      });
       if (!mounted) return;
       _ids = {for (final game in _selected) game: ids['$game (OpenPelo)']!};
       _password.clear();
@@ -171,11 +212,15 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
 
   void _openMoonlight(AppProvider app, DeviceModel device) {
     _run('Preparing Moonlight on the tablet…', () async {
-      _target = null;
+      if (_savedHost == null) _target = null;
       _confirmed = false;
+      _includePinned = false;
       _pin.clear();
       final opened = await app.prepareMoonlight(device);
+      if (!mounted || app.selectedDevice != device) return;
+      final shortcuts = await app.streamShortcuts(device, _uuid);
       if (mounted && app.selectedDevice == device) {
+        _shortcuts = shortcuts;
         _target = device;
         if (!opened) {
           _notice =
@@ -229,7 +274,7 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
     showDialog<void>(
       context: context,
       builder: (_) => ScreenMirrorDialog(
-        footer: _target == device ? _remotePairing(host) : null,
+        footer: _api != null && _target == device ? _remotePairing(host) : null,
       ),
     );
   }
@@ -270,8 +315,22 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
   );
 
   void _createIcons(AppProvider app) {
-    _run('Installing OpenPelo Streams…', () async {
-      await app.installStreamIcons(_target!, _uuid, _ids);
+    _run('Checking shortcuts…', () async {
+      final device = _target!;
+      // The rider can pin a new shortcut while checking the games in Remote.
+      final current = await app.streamShortcuts(device, _uuid);
+      if (!mounted || device != app.selectedDevice) return;
+      final previous = _launcherGames;
+      _shortcuts = current;
+      final games = _launcherGames;
+      if (games.keys.any((game) => !previous.containsKey(game))) {
+        _notice =
+            'Moonlight shortcuts changed. Review the icons and try again.';
+        return;
+      }
+      if (games.isNotEmpty) {
+        await app.installStreamIcons(device, _uuid, games);
+      }
       if (mounted) _go(_Step.done);
     });
   }
@@ -444,11 +503,21 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
 
   List<Widget> _peloton(AppProvider app) {
     final device = app.selectedDevice;
-    final host = _api!.hostName ?? 'this computer';
+    final host = _savedHost ?? _api?.hostName ?? 'this computer';
+    final saved = _savedHost != null;
     final colors = Theme.of(context).colorScheme;
+    if (saved && device != _target) {
+      return [
+        const Text(
+          'The selected Peloton changed. Go back to check the new device.',
+        ),
+      ];
+    }
     return [
       Text(
-        'Sunshine is ready on $host. Keep the computer and Peloton on the same local network.',
+        saved
+            ? 'Moonlight remembers $host and Sunshine already has your selected games. Check that you can open the game list on the Peloton.'
+            : 'Sunshine is ready on $host. Keep the computer and Peloton on the same local network.',
       ),
       const SizedBox(height: 16),
       if (device == null)
@@ -461,9 +530,10 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 6),
-        const Text(
-          'OpenPelo will install Moonlight if needed and open it on this tablet.',
-        ),
+        if (!saved)
+          const Text(
+            'OpenPelo will install Moonlight if needed and open it on this tablet.',
+          ),
         const SizedBox(height: 10),
         Wrap(
           spacing: 10,
@@ -475,7 +545,11 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
                   : () => _openMoonlight(app, device),
               icon: const Icon(Icons.tablet_android, size: 18),
               label: Text(
-                _target == device ? 'Reopen Moonlight' : 'Set up Moonlight',
+                saved
+                    ? 'Open Moonlight'
+                    : _target == device
+                    ? 'Reopen Moonlight'
+                    : 'Set up Moonlight',
               ),
             ),
             FilledButton.icon(
@@ -495,36 +569,72 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
         ),
         if (_target == device) ...[
           const Divider(height: 26),
-          Text(
-            'Use Open Remote or tap the Peloton screen to select $host in Moonlight. If prompted, enter the four-digit PIN here or in the remote viewer.',
-          ),
-          if (_addresses == null)
+          if (saved) ...[
+            const Text(
+              'If Moonlight asks for a PIN or a game is missing, run setup again.',
+            ),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
-                onPressed: _busy
-                    ? null
-                    : () => _run('Checking local addresses…', () async {
-                        final ips = await _install.localAddresses();
-                        _addresses = ips.isEmpty
-                            ? 'No local IPv4 address found. Check the computer’s network connection.'
-                            : 'Tap + in Moonlight and enter the address on your Peloton’s network. Try ${ips.join(' or ')}.';
-                      }),
-                child: const Text('Computer missing? Show IP addresses'),
+                onPressed: _busy ? null : () => _go(_Step.sunshine),
+                child: const Text('Set up Sunshine'),
               ),
-            )
-          else
-            SelectableText(_addresses!),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ..._pinFields(_pair),
-              _link('Sunshine PIN page', 'https://localhost:47990/pin'),
-            ],
-          ),
-          const SizedBox(height: 10),
+            ),
+          ] else ...[
+            Text(
+              'Use Open Remote or tap the Peloton screen to select $host in Moonlight. If prompted, enter the four-digit PIN here or in the remote viewer.',
+            ),
+            if (_addresses == null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _run('Checking local addresses…', () async {
+                          final ips = await _install.localAddresses();
+                          _addresses = ips.isEmpty
+                              ? 'No local IPv4 address found. Check the computer’s network connection.'
+                              : 'Tap + in Moonlight and enter the address on your Peloton’s network. Try ${ips.join(' or ')}.';
+                        }),
+                  child: const Text('Computer missing? Show IP addresses'),
+                ),
+              )
+            else
+              SelectableText(_addresses!),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ..._pinFields(_pair),
+                _link('Sunshine PIN page', 'https://localhost:47990/pin'),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (_pinned.isNotEmpty) ...[
+            Text(
+              'Already pinned in Moonlight for this computer: ${_pinned.join(', ')}.',
+            ),
+            CheckboxListTile(
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Also show pinned games in the app drawer'),
+              value: _includePinned,
+              onChanged: _busy
+                  ? null
+                  : (v) => setState(() => _includePinned = v == true),
+            ),
+          ],
+          if (_launcherGames.isNotEmpty) ...[
+            if (_shortcuts.launcherGames.isNotEmpty)
+              Text(
+                'Existing OpenPelo icons: ${_shortcuts.launcherGames.join(', ')}. Selected icons will be updated in place.',
+              ),
+            Text(
+              'OpenPelo Streams will show only ${_launcherGames.keys.join(', ')} in the app drawer. Use a launcher that shows sideloaded apps, such as Lawnchair.',
+            ),
+          ],
           CheckboxListTile(
             controlAffinity: ListTileControlAffinity.leading,
             contentPadding: EdgeInsets.zero,
@@ -533,9 +643,6 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
                 ? null
                 : (v) => setState(() => _confirmed = v == true),
             value: _confirmed,
-          ),
-          Text(
-            'OpenPelo Streams will replace its launcher icons on this tablet with ${_ids.keys.join(', ')}. Use a launcher that shows sideloaded apps, such as Lawnchair.',
           ),
         ],
       ],
@@ -554,9 +661,12 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
       ],
     ),
     const SizedBox(height: 18),
-    Text(
-      'Look for these icons in the Peloton’s app drawer. Tap an icon to start its stream, or drag it to the home screen.',
-    ),
+    if (!_includePinned && _pinned.isNotEmpty)
+      Text('Use your existing Moonlight shortcuts for ${_pinned.join(', ')}.'),
+    if (_launcherGames.isNotEmpty)
+      Text(
+        'Tap ${_launcherGames.keys.join(', ')} in the Peloton’s app drawer to start streaming.',
+      ),
     const SizedBox(height: 16),
     const Text(
       'Keep the computer awake with Sunshine running. You can disconnect ADB and close OpenPelo.',
@@ -616,10 +726,10 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
         'Choose your cycling apps',
         'Continue',
         _selected.isNotEmpty,
-        () => _run('Checking selected apps…', () async {
-          await _commands();
-          if (mounted) _go(_Step.sunshine);
-        }),
+        () => _run(
+          'Checking apps and saved connections…',
+          () => _checkSetup(app),
+        ),
       ),
       _Step.sunshine => (
         'Set up Sunshine',
@@ -628,8 +738,12 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
         () => _run('Saving Sunshine apps…', _configure),
       ),
       _Step.peloton => (
-        'Pair your Peloton',
-        'Create icons',
+        _savedHost == null ? 'Pair your Peloton' : 'Check Moonlight',
+        _launcherGames.isEmpty
+            ? 'Use existing shortcuts'
+            : _shortcuts.launcherGames.isNotEmpty
+            ? 'Update icons'
+            : 'Create icons',
         _confirmed &&
             _target != null &&
             _target == app.selectedDevice &&
@@ -637,7 +751,7 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
         () => _createIcons(app),
       ),
       _Step.done => (
-        'Stream icons installed',
+        _launcherGames.isEmpty ? 'Streams ready' : 'Stream icons installed',
         'Done',
         true,
         () => Navigator.pop(context),
@@ -688,7 +802,11 @@ class _CyclingStreamsDialogState extends State<CyclingStreamsDialog> {
                     TextButton(
                       onPressed: _busy
                           ? null
-                          : () => _go(_Step.values[_step.index - 1]),
+                          : () => _go(
+                              _savedHost != null
+                                  ? _Step.games
+                                  : _Step.values[_step.index - 1],
+                            ),
                       child: const Text('Back'),
                     ),
                   FilledButton(

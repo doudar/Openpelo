@@ -10,9 +10,19 @@ import 'package:openpelo/services/adb_service.dart';
 import 'package:openpelo/services/apk_probe_service.dart';
 import 'package:openpelo/services/catalog_service.dart';
 import 'package:openpelo/services/local_packages.dart';
+import 'package:openpelo/services/moonlight_shortcuts.dart';
 
 const _uuid = '11111111-2222-3333-4444-555555555555';
 const _games = {'ROUVY': 540493292, 'Zwift': 1355699539, 'MyWhoosh': 501519789};
+const _package = 'com.doudar.openpelo.streams';
+const _apk = '/data/app/~~I3+abc==/$_package-Xy4_vA==/base.apk';
+const _pathQuery = '-s bike shell pm path --user 0 $_package';
+const _hashQuery = '-s bike shell sha256sum $_apk';
+const _install = 'install bike stream-icons.apk';
+const _configure =
+    '-s bike shell am broadcast --include-stopped-packages --user 0 '
+    '-n $_package/.Configure --es UUID $_uuid '
+    '--ei ROUVY 540493292 --ei Zwift 1355699539 --ei MyWhoosh 501519789';
 final _bike = DeviceModel(
   serial: 'bike',
   status: 'device',
@@ -55,6 +65,10 @@ class _Adb extends AdbService {
 
   final actions = <String>[];
   final installed = <InstalledAppModel>[];
+  String packagePath = '';
+  String digest = MoonlightShortcuts.helperSha256;
+  int shortcutExitCode = 0;
+  void Function()? onHash;
   String reply = 'Broadcast completed: result=1, data="OPENPELO_CONFIGURED"';
   String installResult = 'Success';
   void Function()? onInstall;
@@ -88,6 +102,23 @@ class _Adb extends AdbService {
     bool logOutput = true,
   }) async {
     actions.add(args.join(' '));
+    if (args[3] == 'dumpsys') {
+      expect(logOutput, isFalse);
+      return ProcessResult(0, shortcutExitCode, '''
+ShortcutInfo {id=$_uuid, flags=0x1, packageName=com.limelight}
+ShortcutInfo {id=${_uuid}1355699539, flags=0x2, packageName=com.limelight}
+''', '');
+    }
+    if (args[3] == 'cmd') {
+      return ProcessResult(0, 0, '  $_package/.ROUVY\n', '');
+    }
+    if (args[3] == 'pm') {
+      return ProcessResult(0, 0, packagePath, '');
+    }
+    if (args[3] == 'sha256sum') {
+      onHash?.call();
+      return ProcessResult(0, 0, '$digest  $_apk\r\n', '');
+    }
     return ProcessResult(0, 0, reply, '');
   }
 }
@@ -175,20 +206,88 @@ void main() {
     expect(provider.isBusy, isFalse);
   });
 
+  for (final success in [true, false]) {
+    test(
+      'queries launcher aliases independently of a shortcut dump (success $success)',
+      () async {
+        adb.shortcutExitCode = success ? 0 : 1;
+        final result = await provider.streamShortcuts(_bike, _uuid);
+        expect(result.hasHost, success);
+        expect(result.pinnedIds, success ? {1355699539} : <int>{});
+        expect(result.launcherGames, {'ROUVY'});
+        expect(adb.actions, [
+          '-s bike shell dumpsys shortcut --user 0 -p com.limelight',
+          '-s bike shell cmd package query-activities --brief --user 0 '
+              '-a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p $_package',
+        ]);
+      },
+    );
+  }
+
   test(
     'checks and installs the bundled APK and sends typed IDs to the selected bike',
     () async {
       await provider.installStreamIcons(_bike, _uuid, _games);
-      expect(adb.actions, [
-        'install bike stream-icons.apk',
-        '-s bike shell am broadcast --include-stopped-packages --user 0 '
-            '-n com.doudar.openpelo.streams/.Configure --es UUID $_uuid '
-            '--ei ROUVY 540493292 --ei Zwift 1355699539 --ei MyWhoosh 501519789',
-      ]);
+      expect(adb.actions, [_pathQuery, _install, _configure]);
       expect(adb.staged!.existsSync(), isFalse);
       expect(provider.isBusy, isFalse);
     },
   );
+
+  test(
+    'a verified helper rebinds the same launcher aliases without installing',
+    () async {
+      adb.packagePath = 'package:$_apk\r\n';
+      await provider.installStreamIcons(_bike, _uuid, _games);
+      expect(adb.actions, [_pathQuery, _hashQuery, _configure]);
+      expect(adb.staged, isNull);
+      expect(provider.isBusy, isFalse);
+    },
+  );
+
+  test(
+    'a different APK digest requires the bundled helper before setup',
+    () async {
+      adb.packagePath = 'package:$_apk';
+      adb.digest = '0' * 64;
+      await provider.installStreamIcons(_bike, _uuid, _games);
+      expect(adb.actions, [_pathQuery, _hashQuery, _install, _configure]);
+      expect(adb.staged!.existsSync(), isFalse);
+      expect(provider.isBusy, isFalse);
+    },
+  );
+
+  for (final (reason, path) in [
+    ('traversal', 'package:/data/app/../$_package/base.apk'),
+    ('unexpected directory', 'package:/sdcard/$_package/base.apk'),
+    ('extra shell input', 'package:$_apk; echo invalid'),
+    ('multiple results', 'package:$_apk\npackage:$_apk'),
+  ]) {
+    test('invalid package paths never reach the shell ($reason)', () async {
+      adb.packagePath = path;
+      await provider.installStreamIcons(_bike, _uuid, _games);
+      expect(adb.actions, [_pathQuery, _install, _configure]);
+      expect(provider.isBusy, isFalse);
+    });
+  }
+
+  for (final matches in [true, false]) {
+    test(
+      'changing target during hash check cancels setup (matching APK $matches)',
+      () async {
+        adb.packagePath = 'package:$_apk';
+        if (!matches) adb.digest = '0' * 64;
+        adb.onHash = () => provider.selectedDevice = null;
+        await expectLater(
+          provider.installStreamIcons(_bike, _uuid, _games),
+          throwsStateError,
+        );
+        expect(adb.actions, [_pathQuery, _hashQuery]);
+        expect(adb.staged, isNull);
+        expect(provider.isBusy, isFalse);
+      },
+    );
+  }
 
   test('invalid hosts, app names and IDs never reach ADB', () async {
     for (final (uuid, games) in [
@@ -219,7 +318,7 @@ void main() {
       provider.installStreamIcons(oldBike, _uuid, _games),
       throwsStateError,
     );
-    expect(adb.actions, isEmpty);
+    expect(adb.actions, ['-s old-bike shell pm path --user 0 $_package']);
     expect(provider.isBusy, isFalse);
   });
 
@@ -229,7 +328,7 @@ void main() {
       provider.installStreamIcons(_bike, _uuid, _games),
       throwsStateError,
     );
-    expect(adb.actions, ['install bike stream-icons.apk']);
+    expect(adb.actions, [_pathQuery, _install]);
     expect(adb.staged!.existsSync(), isFalse);
     expect(provider.isBusy, isFalse);
   });

@@ -22,6 +22,7 @@ import '../services/catalog_service.dart';
 import '../services/apk_probe_transport.dart';
 import '../services/app_categories.dart' as categories;
 import '../services/scrcpy_service.dart';
+import '../services/moonlight_shortcuts.dart';
 import '../services/sunshine_install.dart';
 import '../services/device_file_parser.dart';
 import '../services/desktop_update.dart';
@@ -1576,6 +1577,29 @@ class AppProvider with ChangeNotifier {
     }
   }
 
+  Future<SavedStreams?> savedStreams(
+    DeviceModel target,
+    Map<String, String> commands,
+  ) async {
+    if (isBusy ||
+        usingLocalDevice ||
+        target != selectedDevice ||
+        target.transport == 'local') {
+      return null;
+    }
+    final saved = await SavedStreams.find(
+      commands,
+      (uuid) => streamShortcuts(target, uuid),
+    );
+    if (_disposed || usingLocalDevice || target != selectedDevice) return null;
+    return saved;
+  }
+
+  Future<MoonlightShortcuts> streamShortcuts(DeviceModel target, String uuid) {
+    _checkStreamTarget(target);
+    return MoonlightShortcuts.read(_adbService, target.serial, uuid);
+  }
+
   /// Ensures Moonlight is installed. A false return means it must be opened
   /// by hand because Android rejected the launcher command.
   Future<bool> prepareMoonlight(DeviceModel target) async {
@@ -1637,9 +1661,7 @@ class AppProvider with ChangeNotifier {
         )) {
       throw const FormatException('Invalid computer or stream ID.');
     }
-    const package = 'com.doudar.openpelo.streams';
-    const streamIconsSha256 =
-        '323d7e21db67c4f27cbb33e7b4d1ca7e9d2702852bc2f08c1d198b490a6db23a';
+    const package = MoonlightShortcuts.package;
     // Only allow fixed game names, a validated UUID and positive integers in
     // the shell command. No paths, Web UI credentials or PINs go to Android.
     final command = [
@@ -1660,58 +1682,70 @@ class AppProvider with ChangeNotifier {
     ];
     _setBusy(true);
     try {
-      final temp = await _localPackages.stagingDirectory();
-      try {
-        final data = await rootBundle.load('assets/stream-icons.apk');
-        final bytes = Uint8List.sublistView(data);
-        if (sha256.convert(bytes).toString() != streamIconsSha256) {
-          throw StateError(
-            'OpenPelo Streams failed verification. Reinstall OpenPelo on this computer.',
-          );
-        }
-        final file = await File(
-          p.join(temp.path, 'stream-icons.apk'),
-        ).writeAsBytes(bytes);
-        if (await _checkApkForDevice(
-              [file],
-              target,
-              expectedPackage: package,
-            ) ==
-            null) {
-          throw StateError('Cannot verify OpenPelo Streams for this tablet.');
-        }
+      if (!await MoonlightShortcuts.hasCurrentHelper(
+        _adbService,
+        target.serial,
+      )) {
         _checkStreamTarget(target);
-        final result = await _adbService.installApk(target.serial, file.path);
-        if (result.contains('INSTALL_FAILED_UPDATE_INCOMPATIBLE')) {
-          throw StateError(
-            'OpenPelo Streams has a different signature. Remove only OpenPelo Streams from the tablet, then try again.',
-          );
-        }
-        if (result != 'Success') {
-          throw StateError(
-            'Could not install OpenPelo Streams. Check ADB activity for details.',
-          );
-        }
-        _checkStreamTarget(target);
-        final reply = await _adbService.runAdbCommand(
-          command,
-          timeout: const Duration(seconds: 15),
-          logOutput: false,
-        );
-        if (!reply.stdout.toString().contains('OPENPELO_CONFIGURED')) {
-          throw StateError(
-            'The tablet did not confirm the stream icons. Try again.',
-          );
-        }
-        _onLog(
-          'Configured Moonlight icons for ${games.keys.join(', ')}.',
-          'info',
-        );
-      } finally {
-        await temp.delete(recursive: true);
+        await _installStreamHelper(target);
       }
+      // Enabled aliases do not reveal their previous host. Rebinding the fixed
+      // components also repairs stale links without creating duplicate icons.
+      _checkStreamTarget(target);
+      final reply = await _adbService.runAdbCommand(
+        command,
+        timeout: const Duration(seconds: 15),
+        logOutput: false,
+      );
+      if (!reply.stdout.toString().contains('OPENPELO_CONFIGURED')) {
+        throw StateError(
+          'The tablet did not confirm the stream icons. Try again.',
+        );
+      }
+      _onLog(
+        'Configured Moonlight icons for ${games.keys.join(', ')}.',
+        'info',
+      );
     } finally {
       _setBusy(false);
+    }
+  }
+
+  Future<void> _installStreamHelper(DeviceModel target) async {
+    final temp = await _localPackages.stagingDirectory();
+    try {
+      final data = await rootBundle.load('assets/stream-icons.apk');
+      final bytes = Uint8List.sublistView(data);
+      if (sha256.convert(bytes).toString() != MoonlightShortcuts.helperSha256) {
+        throw StateError(
+          'OpenPelo Streams failed verification. Reinstall OpenPelo on this computer.',
+        );
+      }
+      final file = await File(
+        p.join(temp.path, 'stream-icons.apk'),
+      ).writeAsBytes(bytes);
+      if (await _checkApkForDevice(
+            [file],
+            target,
+            expectedPackage: MoonlightShortcuts.package,
+          ) ==
+          null) {
+        throw StateError('Cannot verify OpenPelo Streams for this tablet.');
+      }
+      _checkStreamTarget(target);
+      final result = await _adbService.installApk(target.serial, file.path);
+      if (result.contains('INSTALL_FAILED_UPDATE_INCOMPATIBLE')) {
+        throw StateError(
+          'OpenPelo Streams has a different signature. Remove only OpenPelo Streams from the tablet, then try again.',
+        );
+      }
+      if (result != 'Success') {
+        throw StateError(
+          'Could not install OpenPelo Streams. Check ADB activity for details.',
+        );
+      }
+    } finally {
+      await temp.delete(recursive: true);
     }
   }
 
