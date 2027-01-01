@@ -469,6 +469,7 @@ permissions and examples.
 | An APK will not install | Check **ADB Messages** for the reason. Make sure the app supports your device and Android version. If you see **Signature Mismatch**, read the reinstall prompt before continuing. |
 | Grupetto finds HeartCast but shows no heart rate | Try connecting in Grupetto’s **Sensors** menu and enabling **Reconnect by name**. If you previously paired HeartCast in Android, an old pairing may interfere. See this [Bike+ troubleshooting example](https://github.com/jimbasilio/peloton-bike-plus-guide/blob/main/AGENT_PLAYBOOK.md#3-fixing-heartcast-iphone--apple-watch-ble-hr-not-connecting-to-grupetto) before changing pairings. |
 | A file or setting cannot be accessed | Some system folders and settings are protected by Android. Check **ADB Messages** for details. |
+| Video is black in Remote Control or a recording, but menus show | Look at the tablet's own screen. Some streaming apps block screen capture while playing normally on the tablet. OpenPelo can't show or record that video. |
 | Capture controls are missing from view | Scroll the home page to **Downloads & Media**, or enlarge the window. |
 
 ## For contributors
