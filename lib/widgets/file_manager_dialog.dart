@@ -388,10 +388,15 @@ class _FileManagerDialogState extends State<FileManagerDialog> {
       builder: (ctx) => AlertDialog(
         title: Text(entry.isDirectory ? "Delete Folder" : "Delete File"),
         content: Text(
-          entry.isDirectory
-              ? "Delete ${entry.name} and everything inside it?\n\n"
-                    "This cannot be undone."
-              : "Delete ${entry.name}?\n\nThis cannot be undone.",
+          [
+            entry.isDirectory
+                ? "Delete ${entry.name} and everything inside it?"
+                : "Delete ${entry.name}?",
+            if (isAppStorage(entry.path))
+              "This belongs to an installed app. Deleting it can break the app "
+                  "or lose its data.",
+            "This cannot be undone.",
+          ].join("\n\n"),
         ),
         actions: [
           TextButton(

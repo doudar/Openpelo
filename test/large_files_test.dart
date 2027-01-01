@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 const _output =
     '36868482 2026-11-24 15:42:10.000000000 -0500 /sdcard/test.mp4\r\n'
     '135044962 2026-11-24 16:02:01.123456789 -0500 /sdcard/Movies/my ride.mp4\r\n'
+    '19015638 2025-08-04 09:14:54.979999988 -0400 /sdcard/Android/data/com.example/files/voice.lat\r\n'
     'find: /sdcard/Android/data/x: Permission denied\n';
 
 class _Adb extends AdbService {
@@ -67,6 +68,7 @@ void main() {
     expect(files.map((f) => f.path), [
       '/sdcard/Movies/my ride.mp4',
       '/sdcard/test.mp4',
+      '/sdcard/Android/data/com.example/files/voice.lat',
     ]);
     expect(files.first.name, 'my ride.mp4');
     expect(files.first.sizeBytes, 135044962);
@@ -74,7 +76,7 @@ void main() {
   });
 
   test('accepts unreadable app folders but reports real failures', () async {
-    expect(await provider.findLargeFiles('bike'), hasLength(2));
+    expect(await provider.findLargeFiles('bike'), hasLength(3));
     expect(
       adb.commands.single,
       "find /sdcard/ -type f -size +10485759c -exec stat -c '%s %y %n' {} +",
@@ -107,15 +109,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('my ride.mp4'), findsOneWidget);
     expect(find.text('/sdcard/Movies'), findsOneWidget);
-    expect(find.textContaining('2 files over 10 MB'), findsOneWidget);
+    expect(find.textContaining('3 files over 10 MB'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('my ride.mp4')).dy,
       lessThan(tester.getTopLeft(find.text('test.mp4')).dy),
     );
 
+    // Files that belong to an app get a stronger warning.
+    await tester.tap(find.byTooltip('Delete').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('belongs to an installed app'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
     // Deleting a file searches again instead of leaving the results.
     await tester.tap(find.byTooltip('Delete').first);
     await tester.pumpAndSettle();
+    expect(find.textContaining('belongs to an installed app'), findsNothing);
     await tester.tap(find.widgetWithText(TextButton, 'Delete'));
     await tester.pumpAndSettle();
     expect(adb.commands.where((c) => c.startsWith('find ')), hasLength(2));
