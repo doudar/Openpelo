@@ -36,10 +36,20 @@ import '../models/device_file_model.dart';
 import '../models/device_model.dart';
 import '../models/device_resources.dart';
 import '../models/installed_app_model.dart';
+import '../models/wizard_install_types.dart';
 import 'package:intl/intl.dart';
+
+export '../models/wizard_install_types.dart';
 
 typedef FileDownload =
     Future<bool> Function(Uri url, File file, {void Function(int)? onBytes});
+
+typedef FileDownloadWithProgress =
+    Future<bool> Function(
+      Uri url,
+      File file, {
+      void Function(int receivedBytes, int? totalBytes)? onProgress,
+    });
 
 /// The local APK install in progress. A null value is indeterminate.
 typedef LocalApkInstall = ({String label, double? value});
@@ -62,12 +72,19 @@ class AppProvider with ChangeNotifier {
     'openpelo/native_file_picker',
   );
 
+  static const hasSeenGuidedWizardPrefKey = 'has_seen_guided_wizard';
+
   final mcp = LocalMcpServer();
   final AdbService _adbService;
   final ConfigService _configService;
   final CatalogService _catalogService;
   final LocalPackages _localPackages;
   final FileDownload? _downloadOverride;
+  final FileDownloadWithProgress? _downloadWithProgressOverride;
+  bool isStartupReady = false;
+  Future<void> _adbSetup = Future.value();
+  bool hasSeenGuidedWizard = false;
+  bool launchWizardOpen = false;
   DeviceModel? localDevice;
   bool _usingLocalDevice = false;
   bool get usingLocalDevice => _usingLocalDevice;
@@ -81,8 +98,11 @@ class AppProvider with ChangeNotifier {
   int _inventoryGeneration = 0;
   DeviceModel? _inventoryTarget;
   Map<String, InstalledAppModel>? _installedApps;
+  Set<String>? _nonSystemPackages;
   bool get hasInstalledAppInfo =>
       _inventoryTarget == catalogDevice && _installedApps != null;
+  Set<String> get nonSystemPackages =>
+      hasInstalledAppInfo ? (_nonSystemPackages ?? const {}) : const {};
 
   // Separate from the provider so progress repaints only its own widget.
   final localApkInstall = ValueNotifier<LocalApkInstall?>(null);
@@ -214,10 +234,12 @@ class AppProvider with ChangeNotifier {
     CatalogService? catalogService,
     LocalPackages? localPackages,
     FileDownload? downloadFile,
+    FileDownloadWithProgress? downloadFileWithProgress,
   }) : _adbService = adbService ?? AdbService(onLog: (m, t) {}),
        _configService = configService ?? ConfigService(),
        _localPackages = localPackages ?? LocalPackages(),
        _downloadOverride = downloadFile,
+       _downloadWithProgressOverride = downloadFileWithProgress,
        _catalogService = catalogService ?? CatalogService() {
     _wirelessConnections = WirelessConnectionManager(
       adb: _adbService,
@@ -355,6 +377,40 @@ class AppProvider with ChangeNotifier {
     return UsbDiagnosticsService(_adbService).inspect(target);
   }
 
+  Future<UsbDiagnostics> inspectWizardUsbConnection() async {
+    // Never run adb while the bundled platform-tools are being replaced.
+    await _adbSetup;
+    return UsbDiagnosticsService(
+      _adbService,
+    ).inspect(selectedDevice, matchSinglePhysicalUsb: true);
+  }
+
+  Future<Map<String, AppModel>> loadConfiguredCatalogSources() =>
+      _configService.loadApps();
+
+  Future<void> markGuidedWizardSeen() async {
+    hasSeenGuidedWizard = true;
+    if (!_disposed) notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(hasSeenGuidedWizardPrefKey, true);
+    } catch (error) {
+      _onLog('Could not save guided setup preference: $error', 'error');
+    }
+  }
+
+  Future<void> closeLaunchWizard() async {
+    hasSeenGuidedWizard = true;
+    launchWizardOpen = false;
+    if (!_disposed) notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(hasSeenGuidedWizardPrefKey, true);
+    } catch (error) {
+      _onLog('Could not save guided setup preference: $error', 'error');
+    }
+  }
+
   void init() {
     _adbService.onLog = _onLog;
     _initConnections().then((_) {
@@ -367,22 +423,42 @@ class AppProvider with ChangeNotifier {
   }
 
   Future<void> _initConnections() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (Platform.isAndroid) {
+    try {
+      SharedPreferences? prefs;
       try {
-        localDevice = await _localPackages.device();
-        if (_disposed) return;
-        setLocalTarget(
-          prefs.getBool('install_on_this_device') ?? localDevice!.isPeloton,
-          remember: false,
-        );
+        prefs = await SharedPreferences.getInstance();
       } catch (error) {
-        _onLog('Could not read this Android device: $error', 'error');
+        _onLog('Could not load preferences: $error', 'error');
       }
+      if (Platform.isAndroid) {
+        try {
+          localDevice = await _localPackages.device();
+          if (_disposed) return;
+          setLocalTarget(
+            prefs?.getBool('install_on_this_device') ?? localDevice!.isPeloton,
+            remember: false,
+          );
+        } catch (error) {
+          _onLog('Could not read this Android device: $error', 'error');
+        }
+      }
+      hasSeenGuidedWizard = prefs?.getBool(hasSeenGuidedWizardPrefKey) ?? false;
+      if (!_usingLocalDevice && !hasSeenGuidedWizard && prefs != null) {
+        launchWizardOpen = true;
+      }
+      _wirelessConnections.restore(prefs?.getString('wireless_adb_addresses'));
+      // ADB setup can be slow or stall, so it must not hold back the UI.
+      _adbSetup = _adbService.init();
+      isStartupReady = true;
+      if (!_disposed) notifyListeners();
+      await _adbSetup;
+    } catch (error) {
+      _onLog('Startup initialization error: $error', 'error');
+      launchWizardOpen = false;
+    } finally {
+      isStartupReady = true;
+      if (!_disposed) notifyListeners();
     }
-    _wirelessConnections.restore(prefs.getString('wireless_adb_addresses'));
-    if (!_disposed && rememberedWirelessAddresses.isNotEmpty) notifyListeners();
-    await _adbService.init();
   }
 
   void setLocalTarget(bool local, {bool remember = true}) {
@@ -677,14 +753,19 @@ class AppProvider with ChangeNotifier {
   /// Restores the save location chosen on a previous run, falling back to the
   /// default folder when nothing is stored or the stored folder is gone.
   void _loadSaveLocation() async {
-    final prefs = await SharedPreferences.getInstance();
-    _askEachDownload = prefs.getBool(_kAskEachDownload) ?? false;
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      // Fall back to default save folder if preferences cannot be read.
+    }
+    _askEachDownload = prefs?.getBool(_kAskEachDownload) ?? false;
 
-    final stored = prefs.getString(_kSaveLocation);
+    final stored = prefs?.getString(_kSaveLocation);
     if (stored != null && stored.isNotEmpty) {
       if (await Directory(stored).exists()) {
         _saveLocation = stored;
-        notifyListeners();
+        if (!_disposed) notifyListeners();
         return;
       }
       // Keep the preference: the folder may live on a drive or share that is
@@ -695,8 +776,10 @@ class AppProvider with ChangeNotifier {
       );
     }
 
-    _saveLocation = await _defaultSaveLocation();
-    notifyListeners();
+    try {
+      _saveLocation = await _defaultSaveLocation();
+      if (!_disposed) notifyListeners();
+    } catch (_) {}
   }
 
   Future<String> _defaultSaveLocation() async {
@@ -908,6 +991,7 @@ class AppProvider with ChangeNotifier {
     _inventoryGeneration++;
     _inventoryTarget = null;
     _installedApps = null;
+    _nonSystemPackages = null;
   }
 
   /// Query once per catalog load or package change, never on the ADB heartbeat.
@@ -932,6 +1016,10 @@ class AppProvider with ChangeNotifier {
       _installedApps = {
         for (final app in installed)
           if (packages.contains(app.packageName)) app.packageName: app,
+      };
+      _nonSystemPackages = {
+        for (final app in installed)
+          if (!app.isSystemApp) app.packageName,
       };
       notifyListeners();
     } catch (error) {
@@ -1057,20 +1145,30 @@ class AppProvider with ChangeNotifier {
     required String label,
     int? totalBytes,
     void Function(int)? onBytes,
+    void Function(int receivedBytes, int? totalBytes)? onProgress,
   }) async {
     final progress = DownloadProgress(totalBytes: totalBytes);
     _onLog(label, 'download', progress: progress);
     void receive(int count, [int? total]) {
-      progress.receive(count, total);
+      final effectiveTotal = (total != null && total > 0)
+          ? total
+          : (totalBytes != null && totalBytes > 0 ? totalBytes : null);
+      progress.receive(count, effectiveTotal);
       onBytes?.call(count);
+      onProgress?.call(count, effectiveTotal);
     }
 
     var success = false;
     try {
+      final progressOverride = _downloadWithProgressOverride;
       final override = _downloadOverride;
-      success = override == null
-          ? await _downloadToFile(uri, file, receive)
-          : await override(uri, file, onBytes: receive);
+      if (progressOverride != null) {
+        success = await progressOverride(uri, file, onProgress: receive);
+      } else if (override != null) {
+        success = await override(uri, file, onBytes: (count) => receive(count));
+      } else {
+        success = await _downloadToFile(uri, file, receive);
+      }
       return success;
     } finally {
       progress.finish(success);
@@ -1161,7 +1259,10 @@ class AppProvider with ChangeNotifier {
     }
   }
 
-  Future<bool> _validateDownloadedApk(File file, String? expectedSha256) async {
+  Future<String?> _validateDownloadedApkWithReason(
+    File file,
+    String? expectedSha256,
+  ) async {
     try {
       final randomAccessFile = await file.open();
       final signature = await randomAccessFile.read(4);
@@ -1173,21 +1274,24 @@ class AppProvider with ChangeNotifier {
           signature[2] == 0x03 &&
           signature[3] == 0x04;
       if (!isZip) {
-        _onLog('Downloaded file is not a valid APK/ZIP archive.', 'error');
-        return false;
+        const reason = 'Downloaded file is not a valid APK/ZIP archive.';
+        _onLog(reason, 'error');
+        return reason;
       }
 
       if (expectedSha256 != null && expectedSha256.trim().isNotEmpty) {
         final actual = (await sha256.bind(file.openRead()).first).toString();
         if (actual.toLowerCase() != expectedSha256.trim().toLowerCase()) {
-          _onLog('Downloaded APK failed SHA-256 verification.', 'error');
-          return false;
+          const reason = 'Downloaded APK failed SHA-256 verification.';
+          _onLog(reason, 'error');
+          return reason;
         }
       }
-      return true;
+      return null;
     } catch (e) {
-      _onLog('Could not validate downloaded APK: $e', 'error');
-      return false;
+      final reason = 'Could not validate downloaded APK: $e';
+      _onLog(reason, 'error');
+      return reason;
     }
   }
 
@@ -1304,7 +1408,8 @@ class AppProvider with ChangeNotifier {
       final process = await Process.start('curl.exe', args);
       final (code, error) = await monitorCurlDownload(process, file, receive);
       if (code == 0 && await file.exists()) {
-        receive(await file.length(), null);
+        final length = await file.length();
+        receive(length, length);
         return true;
       }
 
@@ -1326,7 +1431,7 @@ class AppProvider with ChangeNotifier {
     return match?.group(1) ?? packageHint;
   }
 
-  Future<String> _resolveInstallConflictIfNeeded({
+  Future<(String, bool)> _resolveInstallConflictWithDetail({
     required String output,
     required String appName,
     required String? packageHint,
@@ -1335,7 +1440,7 @@ class AppProvider with ChangeNotifier {
     required String deviceSerial,
   }) async {
     if (!output.contains('INSTALL_FAILED_UPDATE_INCOMPATIBLE')) {
-      return output;
+      return (output, false);
     }
 
     final conflictingPkg = _extractConflictingPackageFromInstallOutput(
@@ -1345,14 +1450,17 @@ class AppProvider with ChangeNotifier {
     if (conflictingPkg == null ||
         (packageHint != null && packageHint != conflictingPkg) ||
         selectedDevice?.serial != deviceSerial) {
-      return output;
+      return (output, false);
     }
 
     final shouldUninstall = await onConfirmReinstall(
       '$appName ($conflictingPkg)',
     );
-    if (!shouldUninstall || selectedDevice?.serial != deviceSerial) {
-      return output;
+    if (selectedDevice?.serial != deviceSerial) {
+      return (output, false);
+    }
+    if (!shouldUninstall) {
+      return (output, true);
     }
 
     _onLog("Uninstalling old version of $appName...", 'info');
@@ -1361,10 +1469,29 @@ class AppProvider with ChangeNotifier {
       conflictingPkg,
     );
     if (!uninstall.contains('Success')) {
-      return '$output\nUninstall failed: $uninstall';
+      return ('$output\nUninstall failed: $uninstall', false);
     }
     _onLog("Retrying install of $appName...", 'info');
-    return retryInstall();
+    return (await retryInstall(), false);
+  }
+
+  Future<String> _resolveInstallConflictIfNeeded({
+    required String output,
+    required String appName,
+    required String? packageHint,
+    required Future<bool> Function(String appName) onConfirmReinstall,
+    required Future<String> Function() retryInstall,
+    required String deviceSerial,
+  }) async {
+    final (resolvedOutput, _) = await _resolveInstallConflictWithDetail(
+      output: output,
+      appName: appName,
+      packageHint: packageHint,
+      onConfirmReinstall: onConfirmReinstall,
+      retryInstall: retryInstall,
+      deviceSerial: deviceSerial,
+    );
+    return resolvedOutput;
   }
 
   bool get canQueueCatalogActions =>
@@ -1481,102 +1608,467 @@ class AppProvider with ChangeNotifier {
     }
   }
 
+  bool _isSameInstallTarget(DeviceModel expected, DeviceModel? current) {
+    if (current == null) return false;
+    if (current == expected) return true;
+    return current.serial == expected.serial &&
+        expected.identityKey != null &&
+        current.identityKey == expected.identityKey;
+  }
+
+  Future<bool> _isInstallTargetReachable(DeviceModel? target) async =>
+      target != null &&
+      (target.transport == 'local' ||
+          await _adbService.isDeviceReachable(target.serial));
+
+  String _describeInstallError(Object error) {
+    return error is PlatformException
+        ? [error.message ?? error.code, ?error.details].join(' ')
+        : error.toString();
+  }
+
+  Future<CatalogInstallOutcome> _installSingleCatalogApp(
+    DeviceModel target,
+    AppModel app, {
+    required Future<bool> Function(String appName) onConfirmReinstall,
+    WizardCancelToken? cancelToken,
+    void Function(WizardAppProgress progress)? onProgress,
+  }) async {
+    if (_disposed || (cancelToken?.isCanceled ?? false)) {
+      return const CatalogInstallOutcome(
+        CatalogInstallResultStatus.canceled,
+        message: 'Installation canceled.',
+      );
+    }
+    if (!_isSameInstallTarget(target, catalogDevice)) {
+      return CatalogInstallOutcome(
+        CatalogInstallResultStatus.targetChanged,
+        message: catalogDevice == null
+            ? 'Tablet disconnected during installation.'
+            : 'Selected device changed during installation.',
+      );
+    }
+
+    try {
+      onProgress?.call(
+        const WizardAppProgress(
+          stage: WizardAppStage.downloading,
+          receivedBytes: 0,
+        ),
+      );
+      final download = app.resolvedDownloadUrl == null
+          ? await CatalogResolver(_readRelease).resolve(app)
+          : CatalogDownload(app.resolvedDownloadUrl!, sha256: app.sha256);
+      final splits = app.splitsForDevice(target.installAbis);
+      final local = target.transport == 'local';
+      final tempDir = await _localPackages.stagingDirectory();
+      try {
+        final files = <File>[];
+        final sources = [download, ...splits.values];
+        var completedPartBytes = 0;
+        for (final (index, source) in sources.indexed) {
+          // Stop takes effect between apps, so a started app gets all its parts.
+          if (_disposed) {
+            return const CatalogInstallOutcome(
+              CatalogInstallResultStatus.canceled,
+              message: 'Installation canceled.',
+            );
+          }
+          if (!_isSameInstallTarget(target, catalogDevice)) {
+            return CatalogInstallOutcome(
+              CatalogInstallResultStatus.targetChanged,
+              message: catalogDevice == null
+                  ? 'Tablet disconnected during installation.'
+                  : 'Selected device changed during installation.',
+            );
+          }
+          final filename = index == 0
+              ? p.basename(app.assetName ?? 'base.apk')
+              : 'split-$index.apk';
+          final file = File(p.join(tempDir.path, filename));
+          final hash = index == 0 ? app.sha256 ?? source.sha256 : source.sha256;
+          final label = splits.isEmpty
+              ? app.name
+              : '${app.name} (${index + 1}/${sources.length})';
+          final downloaded = await _downloadFile(
+            Uri.parse(source.url),
+            file,
+            label: label,
+            onProgress: (received, total) {
+              final aggregate = completedPartBytes + received;
+              final percent = (total != null && total > 0)
+                  ? (((index + (received / total).clamp(0.0, 1.0)) /
+                                sources.length) *
+                            100)
+                        .round()
+                        .clamp(0, 100)
+                  : null;
+              onProgress?.call(
+                WizardAppProgress(
+                  stage: WizardAppStage.downloading,
+                  downloadPercent: percent,
+                  receivedBytes: aggregate,
+                ),
+              );
+            },
+          );
+          if (!downloaded) {
+            if (!_isSameInstallTarget(target, catalogDevice)) {
+              return CatalogInstallOutcome(
+                CatalogInstallResultStatus.targetChanged,
+                message: catalogDevice == null
+                    ? 'Tablet disconnected during installation.'
+                    : 'Selected device changed during installation.',
+              );
+            }
+            return CatalogInstallOutcome(
+              CatalogInstallResultStatus.failed,
+              message: 'Download failed for $label.',
+            );
+          }
+          final validationError = await _validateDownloadedApkWithReason(
+            file,
+            hash,
+          );
+          if (validationError != null) {
+            return CatalogInstallOutcome(
+              CatalogInstallResultStatus.failed,
+              message: validationError,
+            );
+          }
+          completedPartBytes += await file.length();
+          files.add(file);
+        }
+
+        final (
+          metadata,
+          checkError,
+          targetChanged,
+        ) = await _checkApkForDeviceWithReason(
+          files,
+          target,
+          expectedPackage: app.androidPackage,
+          splitNames: splits.keys,
+        );
+        if (targetChanged) {
+          return CatalogInstallOutcome(
+            CatalogInstallResultStatus.targetChanged,
+            message: catalogDevice == null
+                ? 'Tablet disconnected during installation.'
+                : 'Selected device changed during installation.',
+          );
+        }
+        if (metadata == null) {
+          return CatalogInstallOutcome(
+            CatalogInstallResultStatus.failed,
+            message: checkError ?? 'APK is not compatible with this device.',
+          );
+        }
+
+        final installedCode = installedAppFor(app)?.versionCode;
+        final downloadedCode = metadata.versionCode;
+        if (installedCode != null &&
+            downloadedCode != null &&
+            downloadedCode < installedCode) {
+          const skipMsg = 'A newer build is already installed.';
+          _onLog('Skipped ${app.name}: a newer build is installed.', 'info');
+          return CatalogInstallOutcome(
+            CatalogInstallResultStatus.skippedNewerInstalled,
+            message: skipMsg,
+            installedPackageId: metadata.packageId ?? app.androidPackage,
+          );
+        }
+
+        onProgress?.call(
+          WizardAppProgress(
+            stage: WizardAppStage.installing,
+            downloadPercent: 100,
+            receivedBytes: completedPartBytes,
+          ),
+        );
+        _onLog("Installing ${app.name}...", 'info');
+        if (local) {
+          final installed = files.length == 1
+              ? await _localPackages.installStaged(files.single)
+              : await _localPackages.installSplits(files);
+          if (!installed) {
+            _onLog('Installation canceled. Stopped at ${app.name}.', 'info');
+            return const CatalogInstallOutcome(
+              CatalogInstallResultStatus.canceled,
+              message: 'Installation canceled on device.',
+            );
+          }
+        } else {
+          Future<String> install() => files.length == 1
+              ? _adbService.installApk(target.serial, files.single.path)
+              : _adbService.installSplitApks(
+                  target.serial,
+                  files.map((file) => file.path).toList(),
+                );
+
+          final (
+            output,
+            conflictDeclined,
+          ) = await _resolveInstallConflictWithDetail(
+            output: await install(),
+            appName: app.name,
+            packageHint: app.androidPackage,
+            deviceSerial: target.serial,
+            onConfirmReinstall: onConfirmReinstall,
+            retryInstall: install,
+          );
+
+          if (output != 'Success') {
+            if (!_isSameInstallTarget(target, catalogDevice)) {
+              return CatalogInstallOutcome(
+                CatalogInstallResultStatus.targetChanged,
+                message: catalogDevice == null
+                    ? 'Tablet disconnected during installation.'
+                    : 'Selected device changed during installation.',
+              );
+            }
+            _onLog("Error installing ${app.name}: $output", 'error');
+            final cleanOut = output.trim();
+            return CatalogInstallOutcome(
+              CatalogInstallResultStatus.failed,
+              message: conflictDeclined
+                  ? 'Signature mismatch — existing app kept.'
+                  : 'ADB install failed: ${cleanOut.isEmpty ? 'Unknown error' : cleanOut}',
+            );
+          }
+        }
+
+        _onLog("Successfully installed ${app.name}", 'info');
+        await _applyNetflixFixesIfNeeded(metadata, target);
+        return CatalogInstallOutcome(
+          CatalogInstallResultStatus.installed,
+          installedPackageId: metadata.packageId ?? app.androidPackage,
+        );
+      } finally {
+        try {
+          await tempDir.delete(recursive: true);
+        } catch (error) {
+          // A locked temporary file must not change the install result.
+          _onLog('Could not remove temporary files: $error', 'info');
+        }
+      }
+    } catch (e) {
+      _logInstallFailure(e);
+      if (!_isSameInstallTarget(target, catalogDevice)) {
+        return CatalogInstallOutcome(
+          CatalogInstallResultStatus.targetChanged,
+          message: catalogDevice == null
+              ? 'Tablet disconnected during installation.'
+              : 'Selected device changed during installation.',
+        );
+      }
+      return CatalogInstallOutcome(
+        CatalogInstallResultStatus.failed,
+        message: _describeInstallError(e),
+      );
+    }
+  }
+
+  /// Runs a sequential batch install for Guided Setup Step 4, serialized onto
+  /// `_catalogTail` and holding `_operationBusy` so background wireless
+  /// maintenance or device refreshes do not interrupt active downloads/installs.
+  Future<Map<String, CatalogInstallOutcome>> runWizardInstallBatch(
+    List<AppModel> apps, {
+    required Future<bool> Function(String appName) onConfirmReinstall,
+    required void Function(AppModel app, WizardAppProgress progress) onProgress,
+    WizardCancelToken? cancelToken,
+  }) {
+    final snapshotApps = List<AppModel>.of(apps);
+    final completer = Completer<Map<String, CatalogInstallOutcome>>();
+    // Earlier work can hold the queue, and the selection can change meanwhile.
+    final initialTarget = catalogDevice;
+    final work = _catalogTail.then((_) async {
+      final outcomes = <String, CatalogInstallOutcome>{};
+      if (_disposed || snapshotApps.isEmpty) {
+        completer.complete(outcomes);
+        return;
+      }
+      if (initialTarget == null) {
+        const msg = 'Tablet disconnected before installation started.';
+        for (final app in snapshotApps) {
+          outcomes[app.name] = const CatalogInstallOutcome(
+            CatalogInstallResultStatus.targetChanged,
+            message: msg,
+          );
+          onProgress(
+            app,
+            const WizardAppProgress(stage: WizardAppStage.failed, message: msg),
+          );
+        }
+        completer.complete(outcomes);
+        return;
+      }
+      var activeTarget = initialTarget;
+
+      _setBusy(true);
+      try {
+        var pausedForDisconnect = false;
+        var pausedMessage = 'Paused — tablet disconnected.';
+        for (final app in snapshotApps) {
+          if (_disposed || (cancelToken?.isCanceled ?? false)) {
+            const msg = 'Stopped — canceled by user.';
+            outcomes[app.name] = const CatalogInstallOutcome(
+              CatalogInstallResultStatus.canceled,
+              message: msg,
+            );
+            onProgress(
+              app,
+              const WizardAppProgress(
+                stage: WizardAppStage.canceled,
+                message: msg,
+              ),
+            );
+            continue;
+          }
+          if (pausedForDisconnect) {
+            outcomes[app.name] = CatalogInstallOutcome(
+              CatalogInstallResultStatus.targetChanged,
+              message: pausedMessage,
+            );
+            onProgress(
+              app,
+              WizardAppProgress(
+                stage: WizardAppStage.failed,
+                message: pausedMessage,
+              ),
+            );
+            continue;
+          }
+          // The heartbeat is paused while busy, so an unplugged tablet stays
+          // selected. Ask ADB directly before downloading each app.
+          final current = await _isInstallTargetReachable(catalogDevice)
+              ? catalogDevice
+              : null;
+          if (current == null || !_isSameInstallTarget(activeTarget, current)) {
+            pausedForDisconnect = true;
+            final activeMessage = current == null
+                ? 'Tablet disconnected during installation.'
+                : 'Selected device changed during installation.';
+            pausedMessage = current == null
+                ? 'Paused — tablet disconnected.'
+                : 'Paused — selected device changed.';
+            outcomes[app.name] = CatalogInstallOutcome(
+              CatalogInstallResultStatus.targetChanged,
+              message: activeMessage,
+            );
+            onProgress(
+              app,
+              WizardAppProgress(
+                stage: WizardAppStage.failed,
+                message: activeMessage,
+              ),
+            );
+            continue;
+          }
+          activeTarget = current;
+          _activeCatalogKey = app.catalogKey;
+          if (!_disposed) notifyListeners();
+
+          final latestApp = availableApps[app.name] ?? app;
+          var outcome = await _installSingleCatalogApp(
+            activeTarget,
+            latestApp,
+            onConfirmReinstall: onConfirmReinstall,
+            cancelToken: cancelToken,
+            onProgress: (progress) => onProgress(app, progress),
+          );
+          if (outcome.status == CatalogInstallResultStatus.failed &&
+              !await _isInstallTargetReachable(activeTarget)) {
+            outcome = const CatalogInstallOutcome(
+              CatalogInstallResultStatus.targetChanged,
+              message: 'Tablet disconnected during installation.',
+            );
+          }
+          outcomes[app.name] = outcome;
+          switch (outcome.status) {
+            case CatalogInstallResultStatus.installed:
+            case CatalogInstallResultStatus.skippedNewerInstalled:
+              onProgress(
+                app,
+                WizardAppProgress(
+                  stage: WizardAppStage.installed,
+                  downloadPercent: 100,
+                  message: outcome.message,
+                  installedPackageId:
+                      outcome.installedPackageId ?? latestApp.androidPackage,
+                ),
+              );
+            case CatalogInstallResultStatus.canceled:
+              onProgress(
+                app,
+                WizardAppProgress(
+                  stage: WizardAppStage.canceled,
+                  message: outcome.message ?? 'Installation canceled.',
+                ),
+              );
+            case CatalogInstallResultStatus.targetChanged:
+              pausedForDisconnect = true;
+              // Still selected means the tablet stopped answering ADB.
+              final isDrop =
+                  catalogDevice == null ||
+                  _isSameInstallTarget(activeTarget, catalogDevice);
+              pausedMessage = isDrop
+                  ? 'Paused — tablet disconnected.'
+                  : 'Paused — selected device changed.';
+              onProgress(
+                app,
+                WizardAppProgress(
+                  stage: WizardAppStage.failed,
+                  message:
+                      outcome.message ??
+                      (isDrop
+                          ? 'Tablet disconnected during installation.'
+                          : 'Selected device changed during installation.'),
+                ),
+              );
+            case CatalogInstallResultStatus.failed:
+              onProgress(
+                app,
+                WizardAppProgress(
+                  stage: WizardAppStage.failed,
+                  message: outcome.message ?? 'Installation failed.',
+                ),
+              );
+          }
+        }
+      } finally {
+        _activeCatalogKey = null;
+        if (catalogDevice != null &&
+            _isSameInstallTarget(activeTarget, catalogDevice)) {
+          await refreshInstalledApps();
+        }
+        _setBusy(false);
+        completer.complete(outcomes);
+      }
+    });
+    _catalogTail = work.catchError((_) {});
+    return completer.future;
+  }
+
   Future<int> _installCatalogApps(
     DeviceModel target,
     List<AppModel> appsToInstall,
     Future<bool> Function(String appName) onConfirmReinstall,
   ) async {
     var installedCount = 0;
-    try {
-      installBatch:
-      for (final app in appsToInstall) {
-        if (_disposed || catalogDevice != target) break;
-        final download = app.resolvedDownloadUrl == null
-            ? await CatalogResolver(_readRelease).resolve(app)
-            : CatalogDownload(app.resolvedDownloadUrl!, sha256: app.sha256);
-        final splits = app.splitsForDevice(target.installAbis);
-        final local = target.transport == 'local';
-        final tempDir = await _localPackages.stagingDirectory();
-        try {
-          final files = <File>[];
-          final sources = [download, ...splits.values];
-          for (final (index, source) in sources.indexed) {
-            if (_disposed || catalogDevice != target) break installBatch;
-            final filename = index == 0
-                ? p.basename(app.assetName ?? 'base.apk')
-                : 'split-$index.apk';
-            final file = File(p.join(tempDir.path, filename));
-            final hash = index == 0
-                ? app.sha256 ?? source.sha256
-                : source.sha256;
-            final label = splits.isEmpty
-                ? app.name
-                : '${app.name} (${index + 1}/${sources.length})';
-            if (!await _downloadFile(
-                  Uri.parse(source.url),
-                  file,
-                  label: label,
-                ) ||
-                !await _validateDownloadedApk(file, hash)) {
-              continue installBatch;
-            }
-            files.add(file);
-          }
-          final metadata = await _checkApkForDevice(
-            files,
-            target,
-            expectedPackage: app.androidPackage,
-            splitNames: splits.keys,
-          );
-          if (metadata == null) continue;
-          final installedCode = installedAppFor(app)?.versionCode;
-          final downloadedCode = metadata.versionCode;
-          if (installedCode != null &&
-              downloadedCode != null &&
-              downloadedCode < installedCode) {
-            _onLog('Skipped ${app.name}: a newer build is installed.', 'info');
-            continue;
-          }
-          _onLog("Installing ${app.name}...", 'info');
-          if (local) {
-            final installed = files.length == 1
-                ? await _localPackages.installStaged(files.single)
-                : await _localPackages.installSplits(files);
-            if (!installed) {
-              _onLog('Installation canceled. Stopped at ${app.name}.', 'info');
-              break;
-            }
-          } else {
-            Future<String> install() => files.length == 1
-                ? _adbService.installApk(target.serial, files.single.path)
-                : _adbService.installSplitApks(
-                    target.serial,
-                    files.map((file) => file.path).toList(),
-                  );
-
-            final output = await _resolveInstallConflictIfNeeded(
-              output: await install(),
-              appName: app.name,
-              packageHint: app.androidPackage,
-              deviceSerial: target.serial,
-              onConfirmReinstall: onConfirmReinstall,
-              retryInstall: install,
-            );
-
-            if (output != 'Success') {
-              _onLog("Error installing ${app.name}: $output", 'error');
-              continue;
-            }
-          }
-          installedCount++;
-          _onLog("Successfully installed ${app.name}", 'info');
-          await _applyNetflixFixesIfNeeded(metadata, target);
-        } finally {
-          await tempDir.delete(recursive: true);
-        }
+    for (final app in appsToInstall) {
+      if (_disposed || !_isSameInstallTarget(target, catalogDevice)) break;
+      final outcome = await _installSingleCatalogApp(
+        target,
+        app,
+        onConfirmReinstall: onConfirmReinstall,
+      );
+      if (outcome.isInstalled) {
+        installedCount++;
+      } else if (outcome.status == CatalogInstallResultStatus.targetChanged ||
+          outcome.status == CatalogInstallResultStatus.canceled) {
+        break;
       }
-    } catch (e) {
-      _logInstallFailure(e);
     }
     return installedCount;
   }
@@ -1957,23 +2449,23 @@ class AppProvider with ChangeNotifier {
     }
   }
 
-  Future<ApkMetadata?> _checkApkForDevice(
+  Future<(ApkMetadata?, String?, bool)> _checkApkForDeviceWithReason(
     List<File> files,
     DeviceModel target, {
     String? expectedPackage,
     Iterable<String> splitNames = const [],
   }) async {
-    if (catalogDevice != target) {
-      _onLog('Selected device changed. Installation canceled.', 'error');
-      return null;
+    if (!_isSameInstallTarget(target, catalogDevice)) {
+      const reason = 'Selected device changed. Installation canceled.';
+      _onLog(reason, 'error');
+      return (null, reason, true);
     }
     final api = target.apiLevel;
     if (api == null) {
-      _onLog(
-        'Cannot check Android compatibility: device API level is unknown. Reconnect the device.',
-        'error',
-      );
-      return null;
+      const reason =
+          'Cannot check Android compatibility: device API level is unknown. Reconnect the device.';
+      _onLog(reason, 'error');
+      return (null, reason, false);
     }
     try {
       final probe = _catalogService.probeService;
@@ -1984,29 +2476,47 @@ class AppProvider with ChangeNotifier {
                 await probe.inspectFile(file, allowSplits: true),
             ]);
       if (expectedPackage != null && metadata.packageId != expectedPackage) {
-        _onLog('Downloaded APK does not match $expectedPackage.', 'error');
-        return null;
+        final reason = 'Downloaded APK does not match $expectedPackage.';
+        _onLog(reason, 'error');
+        return (null, reason, false);
       }
       final abis = target.installAbis;
       if (metadata.minSdk > api) {
-        _onLog(
-          'APK requires Android API ${metadata.minSdk}; selected device has API $api.',
-          'error',
-        );
-        return null;
+        final reason =
+            'APK requires Android API ${metadata.minSdk}; selected device has API $api.';
+        _onLog(reason, 'error');
+        return (null, reason, false);
       }
       if (!metadata.supportsDevice(api, abis)) {
-        _onLog(
-          'APK CPU architectures (${metadata.nativeAbis.join(', ')}) do not match the device (${abis.isEmpty ? 'unknown' : abis.join(', ')}).',
-          'error',
-        );
-        return null;
+        final reason =
+            'APK CPU architectures (${metadata.nativeAbis.join(', ')}) do not match the device (${abis.isEmpty ? 'unknown' : abis.join(', ')}).';
+        _onLog(reason, 'error');
+        return (null, reason, false);
       }
-      return !_disposed && catalogDevice == target ? metadata : null;
+      if (_disposed || !_isSameInstallTarget(target, catalogDevice)) {
+        return (null, 'Selected device changed. Installation canceled.', true);
+      }
+      return (metadata, null, false);
     } catch (error) {
-      _onLog('Could not verify APK compatibility: $error', 'error');
-      return null;
+      final reason = 'Could not verify APK compatibility: $error';
+      _onLog(reason, 'error');
+      return (null, reason, false);
     }
+  }
+
+  Future<ApkMetadata?> _checkApkForDevice(
+    List<File> files,
+    DeviceModel target, {
+    String? expectedPackage,
+    Iterable<String> splitNames = const [],
+  }) async {
+    final (metadata, _, _) = await _checkApkForDeviceWithReason(
+      files,
+      target,
+      expectedPackage: expectedPackage,
+      splitNames: splitNames,
+    );
+    return metadata;
   }
 
   @protected

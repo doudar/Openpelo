@@ -12,16 +12,17 @@ import '../widgets/log_panel.dart';
 import '../widgets/mcp_server_dialog.dart';
 import '../widgets/app_list_widget.dart';
 import '../widgets/file_manager_dialog.dart';
-import '../widgets/guide_dialog.dart';
 import '../widgets/usb_help_dialog.dart';
 import '../widgets/installed_app_manager_dialog.dart';
 import '../widgets/peloton_restore_dialog.dart';
 import '../widgets/peloton_uninstaller_dialog.dart';
+import '../widgets/reinstall_confirm_dialog.dart';
 import '../widgets/screen_mirror_dialog.dart';
 import '../widgets/device_capabilities_tile.dart';
 import '../widgets/coffee_link.dart';
 import '../widgets/cycling_streams_dialog.dart';
 import '../theme/app_theme.dart';
+import 'guided_setup_wizard_screen.dart';
 import 'wireless_connect_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -144,6 +145,22 @@ class _HomeScreenState extends State<HomeScreen> {
                   : const SizedBox.shrink(),
             ),
           const CoffeeLink(),
+          if (!provider.usingLocalDevice)
+            if (width >= 1000 * textScale)
+              Tooltip(
+                message: 'Open Guided Peloton Setup',
+                child: TextButton.icon(
+                  onPressed: () => _openGuidedSetup(context),
+                  icon: const Icon(Icons.auto_fix_high_outlined, size: 18),
+                  label: const Text('Guided Setup'),
+                ),
+              )
+            else
+              IconButton(
+                tooltip: 'Open Guided Peloton Setup',
+                icon: const Icon(Icons.auto_fix_high_outlined, size: 21),
+                onPressed: () => _openGuidedSetup(context),
+              ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded, size: 21),
             onPressed: provider.isBusy ? null : () => provider.refresh(),
@@ -633,17 +650,9 @@ class _ConnectionActions extends StatelessWidget {
   Widget build(BuildContext context) => _ActionGrid(
     children: [
       OutlinedButton.icon(
-        onPressed: () async {
-          final steps = await provider.loadGuide('usb_debug_steps.json');
-          if (!context.mounted) return;
-          showDialog(
-            context: context,
-            builder: (_) =>
-                GuideDialog(title: 'Developer Mode Guide', steps: steps),
-          );
-        },
-        icon: const Icon(Icons.help_outline_rounded, size: 17),
-        label: const Text('Setup guide'),
+        onPressed: () => _openGuidedSetup(context),
+        icon: const Icon(Icons.auto_fix_high_outlined, size: 17),
+        label: const Text('Guided Setup'),
       ),
       Tooltip(
         message: 'Connect a device over Wi-Fi',
@@ -808,7 +817,7 @@ class _CatalogAndLog extends StatelessWidget {
           child: OutlinedButton.icon(
             onPressed: canInstall
                 ? () => provider.installLocalApk(
-                    (appName) => _showReinstallDialog(context, appName),
+                    (appName) => showReinstallConfirmDialog(context, appName),
                   )
                 : null,
             icon: const Icon(Icons.folder_open_outlined, size: 18),
@@ -842,7 +851,7 @@ class _CatalogAndLog extends StatelessWidget {
         );
         final list = AppListWidget(
           onConfirmReinstall: (appName) =>
-              _showReinstallDialog(context, appName),
+              showReinstallConfirmDialog(context, appName),
         );
         final catalog = Card(
           margin: EdgeInsets.zero,
@@ -941,35 +950,9 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-Future<bool> _showReinstallDialog(BuildContext context, String appName) async {
-  if (!context.mounted) return false;
-  final colorScheme = Theme.of(context).colorScheme;
-  return await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Signature Mismatch'),
-          scrollable: true,
-          content: Text(
-            'An installed app shares the package ID of $appName but has a different signature. '
-            'It may be a different app or fork.\n\n'
-            'Choose Cancel to keep your data and look for an update from the original source. '
-            'Uninstall & Reinstall deletes the installed app and its local data, even if the new installation fails.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: TextButton.styleFrom(foregroundColor: colorScheme.error),
-              child: const Text('Uninstall & Reinstall'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-}
+void _openGuidedSetup(BuildContext context) => Navigator.of(
+  context,
+).push(MaterialPageRoute(builder: (_) => const GuidedSetupWizardScreen()));
 
 void _showRotateScreenDialog(BuildContext context, AppProvider provider) async {
   const labels = [

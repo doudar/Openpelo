@@ -145,11 +145,17 @@ void main() {
           child: MaterialApp(theme: AppTheme.light, home: const HomeScreen()),
         ),
       );
-      await tester.tap(find.text('Setup guide'));
+      expect(
+        find.byTooltip('Open Guided Peloton Setup').hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Guided Setup'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('USB-C'), findsOneWidget);
-      expect(find.text('Firmware Reset'), findsNothing);
-      await tester.tap(find.text('Close'));
+      expect(
+        find.text('Step 1: Enable USB Debugging on Your Peloton'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Exit to Main Screen'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Connect a device over Wi-Fi'), findsOneWidget);
       await tester.tap(find.text('New Wi-Fi'));

@@ -31,14 +31,16 @@ void main() {
       provider.availableApps = apps;
       expect(apps.values.every((app) => app.category != 'Other'), isTrue);
       expect(provider.recommendedApps.map((app) => app.name), [
+        'Bike Studio',
         'SmartSpin2k',
         'Grupetto',
         'AfferFree',
-        'MaterialFiles',
-        'Lawnchair Launcher',
-        'Aurora Store',
-        'Moonlight Streaming',
         'Google Text-to-Speech',
+        'OpenPelo',
+        'Aurora Store',
+        'Firefox',
+        'MaterialFiles',
+        'Moonlight Streaming',
       ]);
       provider.setAppCategory('App stores');
       expect(provider.visibleApps.map((app) => app.name), contains('OpenPelo'));
@@ -87,18 +89,20 @@ void main() {
   });
 
   test(
-    'device filtering selects compatible Lawnchair and drops unavailable apps',
+    'only compatible Bike Studio builds enter the recommended launcher batch',
     () async {
       final apps = await ConfigService().loadApps();
+      const minimumSdk = {
+        'Lawnchair Launcher Gen 1': 21,
+        'Lawnchair Launcher': 26,
+        'Bike Studio': 24,
+      };
       final catalog = CatalogSnapshot(
         {
-          for (final name in ['Lawnchair Launcher', 'Lawnchair Launcher Gen 1'])
-            name: apps[name]!.withProbe(
-              ApkMetadata(
-                minSdk: name.endsWith('Gen 1') ? 21 : 26,
-                nativeAbis: [],
-              ),
-              apps[name]!.url,
+          for (final entry in minimumSdk.entries)
+            entry.key: apps[entry.key]!.withProbe(
+              ApkMetadata(minSdk: entry.value, nativeAbis: []),
+              apps[entry.key]!.url,
             ),
         },
         const {'Grupetto': 'Unavailable'},
@@ -112,13 +116,22 @@ void main() {
         apiLevel: api,
         supportedAbis: ['arm64-v8a'],
       );
-      provider.availableApps = catalog.forDevice(device(24));
-      expect(provider.recommendedApps.single.name, 'Lawnchair Launcher Gen 1');
+      provider.availableApps = catalog.forDevice(device(21));
+      expect(provider.availableApps.keys, ['Lawnchair Launcher Gen 1']);
+      expect(provider.recommendedApps, isEmpty);
       await provider.installRecommendedApps((_) async => false);
-      expect(provider.installedBatch.single.name, 'Lawnchair Launcher Gen 1');
+      expect(provider.installedBatch, isEmpty);
+      provider.availableApps = catalog.forDevice(device(24));
+      expect(provider.recommendedApps.single.name, 'Bike Studio');
+      await provider.installRecommendedApps((_) async => false);
+      expect(provider.installedBatch.single.name, 'Bike Studio');
       provider.setAppCategory('Launchers');
       provider.availableApps = catalog.forDevice(device(30));
-      expect(provider.recommendedApps.single.name, 'Lawnchair Launcher');
+      expect(
+        provider.visibleApps.map((app) => app.name),
+        unorderedEquals(minimumSdk.keys),
+      );
+      expect(provider.recommendedApps.single.name, 'Bike Studio');
       provider.availableApps = {};
       expect(provider.selectedAppCategory, 'Recommended');
       expect(provider.recommendedApps, isEmpty);

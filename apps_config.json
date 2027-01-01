@@ -35,7 +35,6 @@
     },
     "OpenRide": {
       "category": "Fitness",
-      "recommendation_id": "openride",
       "url": "https://api.github.com/repos/digitalducktape/OpenRide/releases/latest",
       "asset_name": "openride-real-4.apk",
       "asset_pattern": "openride-real-*.apk",
@@ -133,11 +132,9 @@
     },
     "Lawnchair Launcher": {
       "category": "Launchers",
-      "recommendation_id": "lawnchair",
-      "recommendation_priority": 1,
       "url": "https://github.com/LawnchairLauncher/lawnchair/releases/download/v15.0.0-beta2/Lawnchair.15.0.0.Beta.2.apk",
       "asset_name": "Lawnchair.15.0.0.Beta.2.apk",
-      "description": "Preferred open source launcher for OpenPelo.\nRotate screen in app settings behavior-> screen rotation"
+      "description": "Open source Android launcher. For landscape mode, turn on screen rotation in Lawnchair Settings → Behavior."
     },
     "Kvaesitso": {
       "category": "Launchers",
@@ -147,6 +144,7 @@
     },
     "Bike Studio": {
       "category": "Launchers",
+      "recommendation_id": "bike-studio",
       "url": "https://api.github.com/repos/jimbasilio/bike-studio/releases/latest",
       "asset_name": "bike-studio-v0.9.7.apk",
       "asset_pattern": "bike-studio-*.apk",
@@ -156,6 +154,8 @@
     "Firefox": {
       "category": "Browsers",
       "variant_group": "firefox",
+      "recommendation_id": "firefox",
+      "recommendation_priority": 2,
       "url": "https://archive.mozilla.org/pub/fenix/releases/{version}/android/fenix-{version}-android-arm64-v8a/fenix-{version}.multi.android-arm64-v8a.apk",
       "asset_name": "firefox-arm64.apk",
       "package_id": "org.mozilla.firefox",
@@ -164,6 +164,8 @@
     "Firefox ARM32": {
       "category": "Browsers",
       "variant_group": "firefox",
+      "recommendation_id": "firefox",
+      "recommendation_priority": 1,
       "url": "https://archive.mozilla.org/pub/fenix/releases/{version}/android/fenix-{version}-android-armeabi-v7a/fenix-{version}.multi.android-armeabi-v7a.apk",
       "asset_name": "firefox-arm32.apk",
       "package_id": "org.mozilla.firefox",
@@ -199,6 +201,7 @@
     },
     "OpenPelo": {
       "category": "App stores",
+      "recommendation_id": "openpelo",
       "url": "https://api.github.com/repos/doudar/Openpelo/releases/latest",
       "asset_name": "OpenPelo-Android.apk",
       "package_id": "com.doudar.openpelo",
@@ -258,7 +261,6 @@
     },
     "Lawnchair Launcher Gen 1": {
       "category": "Launchers",
-      "recommendation_id": "lawnchair",
       "url": "https://github.com/LawnchairLauncher/lawnchair/releases/download/1.2.0.1884/Lawnchair-1.2.0.1884.apk",
       "asset_name": "Lawnchair-1.2.0.1884.apk",
       "description": "Pixel Launcher features for Gen 1 - Lawnchair v1 (last version supporting older Android)\nRotate screen in app settings behavior-> screen rotation"
@@ -266,6 +268,8 @@
     "Firefox ESR": {
       "category": "Browsers",
       "variant_group": "firefox",
+      "recommendation_id": "firefox",
+      "recommendation_priority": 0,
       "package_id": "org.mozilla.firefox",
       "url": "https://ftp.mozilla.org/pub/mobile/releases/68.11.0/android-api-16/en-US/fennec-68.11.0.en-US.android-arm.apk",
       "asset_name": "fennec-68.11.0.en-US.android-arm.apk",

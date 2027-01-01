@@ -100,7 +100,8 @@ Choose **Connected device** to manage another device from the host phone.
    if needed. If several devices are connected, choose your tablet under
    **Target device**. Follow connection progress in **ADB activity**.
 
-Choose **Setup guide** on the home screen for the walkthrough. Menu locations
+Choose **Guided Setup** on the home screen (or top bar) for the step-by-step
+visual setup wizard. Menu locations
 depend on the model and firmware. If debugging is missing or no prompt appears,
 open **USB Help** on a computer and note the tablet model and OS build before
 troubleshooting. A firmware reset is not a routine connection step.
@@ -217,14 +218,20 @@ install button when the device has a newer build. **Uninstall** asks for
 confirmation before removing the app and its local data. System apps and
 OpenPelo itself in **This device** mode have no uninstall button.
 
-**Recommended** opens by default and includes SmartSpin2k, Grupetto, AfferFree,
-Material Files, Lawnchair, Aurora Store, Moonlight, and Google Text-to-Speech
-when compatible and available.
+**Recommended** opens by default and includes Bike Studio, SmartSpin2k, Grupetto,
+AfferFree, Google Text-to-Speech, OpenPelo, Aurora Store, Firefox,
+Material Files, and Moonlight when compatible and available.
 **Install all recommended** becomes **Install remaining** when some are already
 installed or queued. It skips those apps. OpenPelo recommends the preferred
 compatible build of each app or an available legacy build.
 Other categories are Fitness, Launchers, App stores,
 Browsers, Files, Media & streaming, and Accessibility.
+
+**Guided Setup** preselects **Bike Studio** on compatible tablets with only
+the stock launcher. If you already have a custom launcher, the wizard selects
+**None / Keep current launcher**. To choose Lawnchair instead, expand
+**Show all Launchers apps**. To open Bike Studio when you press Home,
+choose **Set Bike Studio as Default Home Screen** in the final step.
 
 [AfferFree](https://github.com/doudar/AfferFree) shares live
 metrics from a Peloton Bike, Bike+ or Tread with compatible Android apps.
@@ -239,8 +246,9 @@ download your preferred voice. These archived builds are not the latest Google
 Play release.
 
 The bundled catalog includes fitness utilities such as SmartSpin2k and Grupetto,
-launchers such as Lawnchair, app stores, browsers, file managers, and media or
-streaming clients. Entries are not assigned to CPU categories. OpenPelo reads
+launchers such as Bike Studio and Lawnchair, app stores, browsers, file
+managers, and streaming clients. Entries are not assigned to CPU categories.
+OpenPelo reads
 each APK's minimum Android API and native-library architectures, and lists only
 verified files compatible with the selected device. APKs without native libraries
 are architecture independent. A 32-bit APK is offered on a 64-bit device only

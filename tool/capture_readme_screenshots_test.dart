@@ -247,13 +247,13 @@ void main() {
     // Sample versions keep the install and update actions deterministic.
     provider.availableApps = {
       for (final (name, version, code) in [
+        ('Bike Studio', '0.11.3', 17),
         ('Grupetto', '0.0.72', 72),
-        ('Lawnchair Launcher Gen 1', '1.2.0.1884', 1884),
         ('Moonlight Streaming', '12.2', 315),
       ])
         name: sources[name]!.withProbe(
           ApkMetadata(
-            minSdk: 21,
+            minSdk: name == 'Grupetto' ? 21 : 24,
             nativeAbis: [],
             versionName: version,
             versionCode: code,
