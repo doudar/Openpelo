@@ -27,6 +27,7 @@ class _Tablet extends AdbService {
   };
   String home = _pelotonHome;
   bool failDisabledList = false;
+  ProcessResult? homeReply;
   bool refuseChanges = false;
   void Function()? onChange;
   final changes = <String>[];
@@ -62,6 +63,7 @@ class _Tablet extends AdbService {
             : reply(list((s) => s == PelotonPackageState.disabled));
     }
     if (command.startsWith('cmd package resolve-activity')) {
+      if (homeReply != null) return homeReply!;
       return reply('priority=0 isDefault=true\n$home\n');
     }
     if (command.startsWith('cmd package set-home-activity')) {
@@ -146,6 +148,32 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getKeys(), isEmpty);
   });
+
+  for (final (reason, reply) in [
+    ('fails', ProcessResult(1, 1, '', 'error: closed')),
+    ('returns nothing', ProcessResult(1, 0, '', '')),
+  ]) {
+    test('retries the snapshot when the Home query $reason', () async {
+      tablet.homeReply = reply;
+      expect(await provider.readPelotonRestorePlan(device), isNull);
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      tablet.homeReply = null;
+      final plan = (await provider.readPelotonRestorePlan(device))!;
+      expect(plan.snapshot.home, _pelotonHome);
+    });
+  }
+
+  for (final output in [
+    'priority=0\nandroid/com.android.internal.app.ResolverActivity\n',
+    'No activity found\n',
+  ]) {
+    test('accepts a tablet with no default Home: ${output.trim()}', () async {
+      tablet.homeReply = ProcessResult(1, 0, output, '');
+      final state = (await PelotonRestoreService(tablet).read(device))!;
+      expect(state.home, isNull);
+      expect(state.packages, isNotEmpty);
+    });
+  }
 
   test('restores packages before Home and confirms the result', () async {
     await provider.readPelotonRestorePlan(device);

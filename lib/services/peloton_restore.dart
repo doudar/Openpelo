@@ -139,6 +139,7 @@ class PelotonRestoreService {
   final AdbService adb;
 
   static final _packageLine = RegExp(r'^package:([A-Za-z][\w.]*)$');
+  static final _componentLine = RegExp(r'^[\w.]+/[\w.$]+$');
 
   Future<Set<String>?> _list(String serial, String flags) async {
     final result = await adb.runAdbCommand(
@@ -158,8 +159,40 @@ class PelotonRestoreService {
     return packages;
   }
 
-  /// Read only. Returns null unless every package list was complete, because a
-  /// partial reading would look like removed packages.
+  /// A failed query is not the same as having no default Home, so this doesn't
+  /// use [AdbService.getDefaultLauncherComponent], which returns null for both.
+  Future<({bool ok, String? component})> _home(String serial) async {
+    final result = await adb.runAdbCommand(
+      [
+        '-s',
+        serial,
+        'shell',
+        'cmd package resolve-activity --brief '
+            '-a android.intent.action.MAIN -c android.intent.category.HOME',
+      ],
+      timeout: const Duration(seconds: 15),
+      allowFailure: true,
+      logOutput: false,
+    );
+    const failed = (ok: false, component: null);
+    if (result.exitCode != 0) return failed;
+    final output = '${result.stdout}';
+    for (final line in const LineSplitter().convert(output)) {
+      final component = line.trim();
+      if (!_componentLine.hasMatch(component)) continue;
+      // Android's own chooser means that no Home app is set.
+      return (
+        ok: true,
+        component: component.startsWith('android/') ? null : component,
+      );
+    }
+    return output.contains('No activity found')
+        ? (ok: true, component: null)
+        : failed;
+  }
+
+  /// Read only. Returns null unless every query succeeded. A partial reading
+  /// would look like removed packages or a Home screen that was never set.
   Future<PelotonState?> read(DeviceModel device) async {
     final serial = device.serial;
     try {
@@ -173,11 +206,11 @@ class PelotonRestoreService {
           !known.containsAll(installed)) {
         return null;
       }
-      final home = await adb.getDefaultLauncherComponent(serial);
+      final home = await _home(serial);
+      if (!home.ok) return null;
       return PelotonState(
         readAt: DateTime.now(),
-        // Android's own chooser means that no Home app is set.
-        home: home == null || home.startsWith('android/') ? null : home,
+        home: home.component,
         packages: {
           for (final package in known.where(isPelotonPackage))
             package: !installed.contains(package)
