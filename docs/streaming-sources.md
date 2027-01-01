@@ -39,6 +39,13 @@ support. Android's package manager reported the expected package IDs, version
 codes and configuration splits. AfferFree 0.3.0 installed on the same emulator.
 The checks did not launch the apps or use a physical Peloton.
 
+**Hulu** was tested separately on a Bike+ on December 31, 2026, using the same
+version and build from Aurora Store. Sign-in and video playback worked. Hulu
+read its location from Android without Google Play services. On that tablet,
+`com.onepeloton.location` supplies network location, so Hulu may report a
+location error if that package has been removed. **Tools → Restore Peloton**
+may put it back. Live TV and ESPN were not tested.
+
 For an update, verify all files again before changing the pins. Run
 `dart run tool/audit_catalog.dart` to check availability and manifest data.
 OpenPelo checks hashes after downloading the selected files. Sign-in, regional

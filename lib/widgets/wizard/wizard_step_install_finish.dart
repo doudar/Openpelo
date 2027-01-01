@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/app_model.dart';
+import '../../models/device_model.dart';
 import '../../providers/app_provider.dart';
 import '../../services/app_categories.dart';
 import '../../theme/app_theme.dart';
@@ -39,6 +40,10 @@ class WizardInstallSession {
        },
        knownInstalledPackages = {...preExistingInstalledPackages},
        cachedLaunchers = List.of(initialLaunchers);
+
+  /// Results, retries and setup actions belong to the tablet they started on.
+  bool belongsTo(DeviceModel? device) =>
+      device != null && deviceScopeKey == (device.identityKey ?? device.serial);
 
   List<AppModel> get failedOrCanceledApps => [
     for (final app in queuedApps)
@@ -107,6 +112,9 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
   Future<void> _runBatch(List<AppModel> appsToRun) async {
     if (!mounted || appsToRun.isEmpty || _session.isBatchRunning) return;
     final provider = context.read<AppProvider>();
+    final device = provider.selectedDevice;
+    // Without a tablet, the batch reports each app as disconnected.
+    if (device != null && !_session.belongsTo(device)) return;
     final token = WizardCancelToken();
     // The current app keeps installing after Stop & Exit, so its signature
     // prompt needs a context that outlives this step.
@@ -160,11 +168,11 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
   Future<void> _refreshLauncherState() async {
     if (!mounted) return;
     final provider = context.read<AppProvider>();
-    if (provider.selectedDevice == null || provider.isBusy) return;
+    if (!_session.belongsTo(provider.selectedDevice) || provider.isBusy) return;
     try {
       final launchers = await provider.getInstalledLaunchers();
       final currentDefault = await provider.getDefaultLauncherComponent();
-      if (!mounted) return;
+      if (!mounted || !_session.belongsTo(provider.selectedDevice)) return;
       setState(() {
         if (launchers.isNotEmpty) {
           _session.cachedLaunchers = launchers;
@@ -326,7 +334,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
     final failedApps = _session.failedOrCanceledApps;
     final canRetry =
         !_session.isBatchRunning &&
-        provider.selectedDevice != null &&
+        _session.belongsTo(provider.selectedDevice) &&
         !provider.isBusy;
 
     return Column(
@@ -450,9 +458,13 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final disconnected =
-        provider.selectedDevice == null &&
-        (!_session.isBatchRunning && failedApps.isNotEmpty);
+    final otherTablet =
+        provider.selectedDevice != null &&
+        !_session.belongsTo(provider.selectedDevice);
+    final blocked =
+        !_session.isBatchRunning &&
+        (otherTablet ||
+            (provider.selectedDevice == null && failedApps.isNotEmpty));
 
     return Card(
       margin: EdgeInsets.zero,
@@ -506,7 +518,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                   ),
               ],
             ),
-            if (disconnected) ...[
+            if (blocked) ...[
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(12),
@@ -523,7 +535,9 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Tablet disconnected. Reconnect your Peloton over USB or Wi-Fi — Retry will unlock automatically once detected.',
+                        otherTablet
+                            ? 'A different tablet is selected. Select the one this setup started on, or go back to choose apps for this tablet.'
+                            : 'Tablet disconnected. Reconnect your Peloton over USB or Wi-Fi — Retry will unlock automatically once detected.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onErrorContainer,
                           fontWeight: FontWeight.w600,
@@ -782,7 +796,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
                     FilledButton.icon(
                       onPressed:
                           _settingLauncher ||
-                              provider.selectedDevice == null ||
+                              !_session.belongsTo(provider.selectedDevice) ||
                               provider.isBusy
                           ? null
                           : () => _setDefaultLauncher(launcher),
@@ -804,7 +818,9 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
               )
             else
               OutlinedButton.icon(
-                onPressed: provider.selectedDevice == null || provider.isBusy
+                onPressed:
+                    !_session.belongsTo(provider.selectedDevice) ||
+                        provider.isBusy
                     ? null
                     : _refreshLauncherState,
                 icon: const Icon(Icons.refresh, size: 18),

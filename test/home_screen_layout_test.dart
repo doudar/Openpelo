@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/screens/home_screen.dart';
 import 'package:openpelo/services/desktop_update.dart';
+import 'package:openpelo/services/sunshine_install.dart';
 import 'package:openpelo/services/usb_diagnostics.dart';
 import 'package:openpelo/theme/app_theme.dart';
 import 'package:openpelo/widgets/log_panel.dart';
@@ -17,6 +20,24 @@ import 'package:openpelo/widgets/app_list_widget.dart';
 class _UpdateProvider extends AppProvider {
   @override
   DesktopPackage get updatePackage => DesktopPackage.windows;
+}
+
+class _WirelessProvider extends AppProvider {
+  @override
+  Future<List<Map<String, String>>> discoverWirelessServices() async => const [
+    {
+      'name': 'adb-BikePlus-7F3A',
+      'ip': '192.0.2.11',
+      'port': '37123',
+      'type': '_adb-tls-pairing._tcp',
+    },
+    {
+      'name': 'adb-BikePlus-7F3A',
+      'ip': '192.0.2.11',
+      'port': '39123',
+      'type': '_adb-tls-connect._tcp',
+    },
+  ];
 }
 
 class _UsbHelpProvider extends AppProvider {
@@ -32,6 +53,50 @@ class _UsbHelpProvider extends AppProvider {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final width in [390.0, 1100.0]) {
+    testWidgets('game setup is available without a tablet at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final app = AppProvider();
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: app,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: HomeScreen(
+              streamInstaller: SunshineInstall(
+                operatingSystem: 'windows',
+                environment: const {'ProgramFiles': r'C:\Program Files'},
+                exists: (path) async => path.endsWith('ZwiftLauncher.exe'),
+                run: (_, _) async => ProcessResult(1, 0, '', ''),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final action = find.text('Set up Game Streams');
+      expect(find.image(const AssetImage('images/Icon.png')), findsOneWidget);
+      expect(action.hitTestable(), findsOneWidget);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.text('Choose your cycling apps'), findsOneWidget);
+      expect(find.text('Sunshine'), findsOneWidget);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Set up Sunshine'), findsOneWidget);
+      expect(find.text('Install with WinGet'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(action.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
   testWidgets('MCP settings explain local access and default to read only', (
     tester,
   ) async {
@@ -67,7 +132,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final provider = AppProvider();
+      final provider = _WirelessProvider();
       addTearDown(provider.dispose);
       // Avoid reusing an asset future from the previous test's fake clock.
       for (final guide in ['usb_debug_steps.json', 'wireless_adb_steps.json']) {
@@ -92,18 +157,25 @@ void main() {
       );
       await tester.tap(find.text('Exit to Main Screen'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Wi-Fi ADB'));
+      expect(find.byTooltip('Connect a device over Wi-Fi'), findsOneWidget);
+      await tester.tap(find.text('New Wi-Fi'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ready to pair'), findsOneWidget);
+      await tester.ensureVisible(find.text('Pair using USB'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pair using USB'));
       await tester.pumpAndSettle();
       expect(find.text('No USB Device Found'), findsOneWidget);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text("I'm Ready - Connect Device"));
+      await tester.ensureVisible(find.text('Enter manually'));
       await tester.pumpAndSettle();
-      expect(find.text('Pairing Code'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.tap(find.text('Enter manually'));
       await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNWidgets(4));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
       await tester.pageBack();
       await tester.pumpAndSettle();
 
@@ -162,6 +234,8 @@ void main() {
   }
 
   for (final scenario in [
+    (const Size(1920, 1040), 1.0, false),
+    (const Size(1536, 816), 1.25, true),
     (const Size(1280, 900), 1.0, false),
     (const Size(1100, 770), 1.0, false),
     (const Size(1000, 660), 1.0, true),
@@ -249,6 +323,7 @@ void main() {
       expect(find.textContaining('4.0 GiB total'), findsWidgets);
       expect(find.textContaining('16.0 GiB available'), findsOneWidget);
       expect(find.text('Remote Control'), findsOneWidget);
+      expect(find.text('Set up Game Streams').hitTestable(), findsOneWidget);
       expect(find.textContaining('Install selected'), findsNothing);
       expect(find.text('Install local APK'), findsOneWidget);
       if (size.width >= 900 && textScale == 1) {

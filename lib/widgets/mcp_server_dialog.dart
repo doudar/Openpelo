@@ -148,7 +148,7 @@ void showMcpSettings(BuildContext home, AppProvider app) {
                             : (v) => update(() => allowControl = v),
                         title: const Text('Allow control'),
                         subtitle: const Text(
-                          'Local apps can operate the tablet. OpenPelo asks before sensitive actions such as uninstalling apps, deleting files or taking screenshots.',
+                          'Local apps can view and control the tablet screen without asking. OpenPelo still asks before saving screenshots, recording video or deleting files.',
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -178,8 +178,14 @@ void showMcpSettings(BuildContext home, AppProvider app) {
                         label: Text(copied ? 'Copied URL' : 'Copy URL'),
                       ),
                       const SizedBox(height: 12),
+                      Text(
+                        host.control
+                            ? 'Any app on this computer can view and control the tablet screen without asking.'
+                            : 'Any app on this computer can connect.',
+                      ),
+                      const SizedBox(height: 12),
                       const Text(
-                        'Any app on this computer can connect. OpenPelo remembers the access mode across restarts. Choose Stop server to disconnect clients and turn off automatic startup.',
+                        'OpenPelo remembers the access mode across restarts. Choose Stop server to disconnect clients and turn off automatic startup.',
                       ),
                       if (host.operation != null)
                         Padding(

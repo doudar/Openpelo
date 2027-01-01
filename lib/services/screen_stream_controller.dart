@@ -10,6 +10,25 @@ import 'scrcpy_protocol.dart';
 import 'scrcpy_recorder.dart';
 import 'scrcpy_service.dart';
 
+// media_kit_video's Android surface listener seeks to the previous position
+// whenever it attaches a texture. Request a fresh keyframe instead, including
+// on a stationary home screen where the phone may stop sending video.
+class _LivePlayer extends Player {
+  _LivePlayer(this.service, {required super.configuration});
+  final ScrcpyService service;
+
+  @override
+  Future<void> seek(Duration duration) async {
+    if (!Platform.isAndroid) return super.seek(duration);
+    if (service.isClosed) return;
+    try {
+      await service.resetVideo();
+    } on SocketException {
+      // The device may have disconnected while the texture was attaching.
+    }
+  }
+}
+
 enum ScreenStreamQuality {
   responsive('Responsive · 1280 / 30 fps', 1280, 4000000),
   tutorial('Tutorial · 1920 / 30 fps', 1920, 8000000);
@@ -73,8 +92,13 @@ class ScreenStreamController extends ChangeNotifier {
 
   Future<void> _start() async {
     try {
-      if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
-        throw UnsupportedError('Fast streaming is available on desktop.');
+      if (!(Platform.isAndroid ||
+          Platform.isWindows ||
+          Platform.isMacOS ||
+          Platform.isLinux)) {
+        throw UnsupportedError(
+          'Live streaming requires Android or desktop OpenPelo.',
+        );
       }
       _checkOpen();
       MediaKit.ensureInitialized();
@@ -90,7 +114,8 @@ class ScreenStreamController extends ChangeNotifier {
           },
         ),
       );
-      final player = Player(
+      final player = _LivePlayer(
+        service,
         configuration: PlayerConfiguration(
           title: 'OpenPelo live screen',
           bufferSize: 1024 * 1024,

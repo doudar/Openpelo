@@ -1,18 +1,15 @@
 import 'package:flutter/material.dart';
 
 class AppColors {
-  static const primary = Color(0xFFC51F45);
-  static const primaryDark = Color(0xFF8F1430);
-  static const secondary = Color(0xFF45515D);
-  static const success = Color(0xFF188A5A);
+  static const primary = Color(0xFFCC2047);
+  static const secondary = Color(0xFF43536A);
+  static const success = Color(0xFF087859);
   static const warning = Color(0xFFC77700);
   static const danger = Color(0xFFBA1A1A);
-  static const surface = Color(0xFFF7F8FA);
-  static const surfaceAlt = Color(0xFFF0F2F4);
-  static const recessedPane = Color(0xFFFFFFFF);
-  static const recessedPaneBorder = Color(0xFFD8DCE1);
-  static const outline = Color(0xFFC7CDD4);
-  static const ink = Color(0xFF20252B);
+  static const surface = Color(0xFFF2F5F9);
+  static const surfaceAlt = Color(0xFFEEF2F7);
+  static const outline = Color(0xFFCFD7E2);
+  static const ink = Color(0xFF162235);
 }
 
 class AppTheme {
@@ -37,13 +34,14 @@ class AppTheme {
           error: AppColors.danger,
           surface: AppColors.surface,
           surfaceContainerLowest: Colors.white,
-          surfaceContainerLow: const Color(0xFFF7F8FA),
-          surfaceContainer: const Color(0xFFF3F5F7),
+          surfaceContainerLow: const Color(0xFFF7F9FC),
+          surfaceContainer: const Color(0xFFF2F5F9),
           surfaceContainerHigh: AppColors.surfaceAlt,
           surfaceContainerHighest: const Color(0xFFE8EBEE),
           outline: AppColors.outline,
+          outlineVariant: const Color(0xFFDFE5ED),
           onSurface: AppColors.ink,
-          onSurfaceVariant: const Color(0xFF59636E),
+          onSurfaceVariant: const Color(0xFF53637A),
         );
 
     return ThemeData(
@@ -52,25 +50,44 @@ class AppTheme {
       scaffoldBackgroundColor: colorScheme.surface,
       visualDensity: VisualDensity.compact,
       appBarTheme: AppBarTheme(
-        backgroundColor: colorScheme.primary,
-        foregroundColor: colorScheme.onPrimary,
+        backgroundColor: colorScheme.surfaceContainerLowest,
+        foregroundColor: colorScheme.onSurface,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        shape: Border(bottom: BorderSide(color: colorScheme.outlineVariant)),
         elevation: 0,
         centerTitle: false,
         titleTextStyle: const TextStyle(
-          color: Colors.white,
-          fontSize: 18,
+          color: AppColors.ink,
+          fontSize: 20,
+          letterSpacing: -0.5,
           fontWeight: FontWeight.w700,
         ),
       ),
       cardTheme: CardThemeData(
         color: colorScheme.surfaceContainerLowest,
         elevation: 1,
-        shadowColor: AppColors.primaryDark.withValues(alpha: 0.12),
-        surfaceTintColor: colorScheme.primary.withValues(alpha: 0.04),
+        shadowColor: AppColors.ink.withValues(alpha: 0.09),
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: colorScheme.outlineVariant),
         ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: colorScheme.surfaceContainerLowest,
+        surfaceTintColor: Colors.transparent,
+        elevation: 5,
+        shadowColor: AppColors.ink.withValues(alpha: 0.24),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: colorScheme.outlineVariant),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: colorScheme.surfaceContainerLowest,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -93,7 +110,7 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: colorScheme.primary,
+          foregroundColor: colorScheme.secondary,
           side: BorderSide(color: colorScheme.outline),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           minimumSize: const Size(0, 40),

@@ -41,10 +41,43 @@ connect to a device. From the repository root, run:
 flutter test tool/capture_readme_screenshots_test.dart
 ```
 
-It writes five PNGs to [`images/screenshots`](./images/screenshots). The script
+It writes PNGs to [`images/screenshots`](./images/screenshots). The script
 uses Windows Segoe UI by default; on another platform, set
 `OPENPELO_SCREENSHOT_FONT` to the absolute path of a local TrueType font.
 Review the generated images before committing them with UI changes.
+
+## Cycling stream icons
+
+The desktop app bundles [a small Android launcher](./tool/stream_icons)
+as `assets/stream-icons.apk`. It requires no Android permissions. A receiver
+protected by `android.permission.DUMP` accepts the computer UUID and numeric
+game IDs from the ADB shell. Enabled aliases launch Moonlight's
+[`ShortcutTrampoline`](https://github.com/moonlight-stream/moonlight-android/blob/v12.2/app/src/main/java/com/limelight/ShortcutTrampoline.java)
+with string extras. Keep the game names and **(OpenPelo)** suffix consistent
+between Dart and Java. The IDs follow
+[Sunshine's app ID calculation](https://github.com/SunshineStream/Sunshine/blob/v2026.914.233613/src/process.cpp#L582-L608)
+for unique names with default artwork.
+
+Normal Flutter builds use the bundled APK. To regenerate it and the matching
+PNG previews, use PowerShell 7.4+, a JDK 21 on PATH, Android SDK platform 36
+and build-tools 36.0.0. Set `ANDROID_HOME` and `STREAMS_STORE_PASSWORD` in
+your environment and supply a single-key keystore with matching key and
+store passwords. Keep signing material out of version control.
+
+```powershell
+./tool/stream_icons/build.ps1 -Keystore /path/to/streams.jks
+```
+
+Update `MoonlightShortcuts.helperSha256` in `lib/services/moonlight_shortcuts.dart`
+with the lowercase hash printed by the build. Run `flutter test test/stream_icons_test.dart
+test/cycling_streams_dialog_test.dart` to check the bundled asset and setup flow.
+
+The initial bundled helper has a one-time signing key. Reconfiguring the same
+APK works in place. When changing signers, remove only the previous helper
+from the tablet before installing the new build, then recreate the icons.
+Retain the same signing key for subsequent releases. Test all three icons and
+a subset on an Android launcher. Verify a paired host starts the requested
+game and that quitting a stream allows another game to start.
 
 ## Application catalog
 
@@ -81,8 +114,9 @@ Applications are defined in `apps_config.json`:
 - `variant_group` keeps only the first compatible, verified entry in each
   group, in catalog order. Use it for interchangeable builds such as Firefox
   ARM64, ARM32 and ESR. A shared package ID alone does not group apps.
-- Firefox Android archive URLs under `/pub/fenix/releases/` can use
-  `{version}` for the stable version from Mozilla's mobile release feed.
+- Firefox Android archive URLs under `/pub/fenix/releases/` and Focus URLs
+  under `/pub/focus/releases/` can use `{version}` for the stable version from
+  Mozilla's mobile release feed.
 - Minimum Android API, native ABIs, package ID, and version are read from the
   resolved APK. Static `abi` fields are not used. A successful probe establishes
   metadata compatibility, not working playback or hardware compatibility.
