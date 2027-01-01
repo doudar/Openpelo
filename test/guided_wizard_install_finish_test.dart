@@ -136,6 +136,12 @@ class _Step4Adb extends AdbService {
   }
 
   @override
+  Future<String> uninstallPackage(String serial, String packageName) async {
+    installed.remove(packageName);
+    return 'Success';
+  }
+
+  @override
   Future<String> installSplitApks(String serial, List<String> apkPaths) async {
     installed.add('com.example.splitapp');
     return 'Success';
@@ -659,6 +665,82 @@ void main() {
       expect(outcomes['app1']!.isInstalled, isTrue);
     },
   );
+
+  testWidgets('an app lost in a failed reinstall gets no finish tip', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1100, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    const package = 'org.afferfree';
+    final app = _testApp(
+      'AfferFree',
+      package,
+      resolvedUrl: 'https://example.org/$package.apk',
+    );
+    final provider = AppProvider(
+      adbService: _Step4Adb()
+        ..installed.add(package)
+        ..conflictPackages.add(package),
+      localPackages: _TempStaging(),
+      catalogService: CatalogService(probeService: _Step4Probe()),
+      downloadFileWithProgress: (url, file, {onProgress}) async {
+        await file.writeAsBytes(_validZipHeader);
+        return true;
+      },
+    );
+    addTearDown(provider.dispose);
+    final bike = _usbBike();
+    provider.devices = [bike];
+    provider.selectedDevice = bike;
+    provider.availableApps = {app.name: app};
+    await provider.refreshInstalledApps();
+    final session = WizardInstallSession(
+      deviceScopeKey: bike.identityKey!,
+      queuedApps: [app],
+      preExistingInstalledPackages: const {package},
+      catalogLauncherPackages: const {},
+    );
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>.value(
+        value: provider,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: WizardStepInstallFinish(
+              session: session,
+              onBackToChooseApps: () {},
+              onDone: () {},
+              onSessionChanged: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    final confirm = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextButton),
+    );
+    for (var i = 0; i < 100 && confirm.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    // The progress spinner keeps running behind the dialog.
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(confirm.last);
+    for (var i = 0; i < 100 && session.isBatchRunning; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(session.progressByAppName[app.name]!.stage, WizardAppStage.failed);
+    expect(session.knownInstalledPackages, isNot(contains(package)));
+    expect(find.textContaining('AfferFree First-Run Startup'), findsNothing);
+  });
 
   testWidgets('signature prompt still appears after leaving Step 4', (
     tester,

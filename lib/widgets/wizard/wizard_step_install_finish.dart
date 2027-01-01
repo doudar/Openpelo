@@ -155,6 +155,7 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
         },
       );
     } finally {
+      _forgetRemovedApps(provider, appsToRun);
       _session.isBatchRunning = false;
       _session.activeCancelToken = null;
       if (mounted) {
@@ -282,6 +283,27 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
       });
     } finally {
       if (mounted) setState(() => _settingLauncher = false);
+    }
+  }
+
+  /// A reinstall removes the old app first. If installing then fails, the app
+  /// is gone, so the finish cards must not mention it.
+  void _forgetRemovedApps(AppProvider provider, List<AppModel> apps) {
+    if (!_session.belongsTo(provider.selectedDevice) ||
+        !provider.hasInstalledAppInfo) {
+      return;
+    }
+    // The app list only covers packages in the current catalog.
+    final checked = {
+      for (final app in provider.availableApps.values) app.androidPackage,
+    };
+    for (final app in apps) {
+      final package = app.androidPackage;
+      if (package != null &&
+          checked.contains(package) &&
+          provider.installedAppFor(app) == null) {
+        _session.knownInstalledPackages.remove(package);
+      }
     }
   }
 
