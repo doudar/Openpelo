@@ -12,7 +12,7 @@ void main() async {
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     await windowManager.ensureInitialized();
 
-    WindowOptions windowOptions = const WindowOptions(
+    const windowOptions = WindowOptions(
       size: Size(1100, 800),
       minimumSize: Size(1000, 700),
       center: true,
@@ -21,10 +21,10 @@ void main() async {
       titleBarStyle: TitleBarStyle.normal,
     );
 
-    windowManager.waitUntilReadyToShow(windowOptions, () async {
-      await windowManager.show();
-      await windowManager.focus();
-    });
+    await windowManager.waitUntilReadyToShow(windowOptions);
+    await windowManager.maximize();
+    await windowManager.show();
+    await windowManager.focus();
   }
 
   runApp(

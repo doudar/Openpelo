@@ -11,7 +11,13 @@ import 'protected_video_hint.dart';
 class ScreenshotMirrorDialog extends StatefulWidget {
   final String? reason;
   final VoidCallback? onTryStreaming;
-  const ScreenshotMirrorDialog({super.key, this.reason, this.onTryStreaming});
+  final Widget? footer;
+  const ScreenshotMirrorDialog({
+    super.key,
+    this.reason,
+    this.onTryStreaming,
+    this.footer,
+  });
 
   @override
   State<ScreenshotMirrorDialog> createState() => _ScreenshotMirrorDialogState();
@@ -283,12 +289,14 @@ class _ScreenshotMirrorDialogState extends State<ScreenshotMirrorDialog> {
     return DraggableDialog(
       width: 800,
       height: 600,
+      footer: widget.footer,
       title: const Text(
         "Remote Screen View",
         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
       ),
       actions: [
         IconButton(
+          tooltip: 'Close viewer',
           icon: const Icon(Icons.close),
           onPressed: () => Navigator.pop(context),
         ),

@@ -226,9 +226,22 @@
     "Moonlight Streaming": {
       "category": "Media & streaming",
       "recommendation_id": "moonlight",
+      "variant_group": "moonlight",
+      "url": "https://github.com/moonlight-stream/moonlight-android/releases/download/v12.2/app-nonRoot-release.apk",
+      "asset_name": "app-nonRoot-release.apk",
+      "package_id": "com.limelight",
+      "sha256": "a871f6190365386ef3ac5722a016d4da015ee1555631ec257f6e5dc3f4a45fe0",
+      "description": "Stream from Sunshine on your computer. Choose Set up Game Streams on the OpenPelo desktop home screen for ROUVY, Zwift and MyWhoosh."
+    },
+    "Moonlight Streaming (legacy)": {
+      "category": "Media & streaming",
+      "recommendation_id": "moonlight",
+      "variant_group": "moonlight",
       "url": "https://github.com/moonlight-stream/moonlight-android/releases/download/v12.1/app-nonRoot-release.apk",
       "asset_name": "app-nonRoot-release.apk",
-      "description": "Stream training apps (or your Desktop) to your Peloton\nYou'll need to install Sunshine Streaming Server on your PC or Mac"
+      "package_id": "com.limelight",
+      "sha256": "87012ee6949cd51f211d029ee1194d0daa03adc6ed3fc9448afa92b1dc43cd9f",
+      "description": "Stream from Sunshine on older tablets. Choose Set up Game Streams on the OpenPelo desktop home screen for ROUVY, Zwift and MyWhoosh."
     },
     "MaterialFiles": {
       "category": "Files",

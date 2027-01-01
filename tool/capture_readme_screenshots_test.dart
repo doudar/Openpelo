@@ -18,10 +18,23 @@ import 'package:openpelo/models/installed_app_model.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/services/config_service.dart';
 import 'package:openpelo/services/device_report.dart';
+import 'package:openpelo/services/moonlight_shortcuts.dart';
+import 'package:openpelo/services/sunshine_install.dart';
+import 'package:openpelo/widgets/cycling_streams_dialog.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _ScreenshotProvider extends AppProvider {
+  @override
+  Future<Set<String>> installedStreamIcons(DeviceModel target) async =>
+      const {};
+
+  @override
+  Future<SavedStreams?> savedStreams(
+    DeviceModel target,
+    Map<String, String> commands,
+  ) async => null;
+
   @override
   Future<List<Map<String, String>>> discoverWirelessServices() async => const [
     {
@@ -220,7 +233,7 @@ void main() {
     debugDisableShadows = false;
     addTearDown(() => debugDisableShadows = true);
 
-    // Default desktop window, allowing for the native title bar.
+    // Restored desktop window, allowing for the native title bar.
     tester.view.physicalSize = const Size(1100, 770);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -233,19 +246,23 @@ void main() {
     final sources = await ConfigService().loadApps();
     // Sample versions keep the install and update actions deterministic.
     provider.availableApps = {
-      for (final name in ['Grupetto', 'Lawnchair Launcher Gen 1'])
+      for (final (name, version, code) in [
+        ('Grupetto', '0.0.72', 72),
+        ('Lawnchair Launcher Gen 1', '1.2.0.1884', 1884),
+        ('Moonlight Streaming', '12.2', 315),
+      ])
         name: sources[name]!.withProbe(
           ApkMetadata(
             minSdk: 21,
             nativeAbis: [],
-            versionName: name == 'Grupetto' ? '0.0.72' : '1.2.0.1884',
-            versionCode: name == 'Grupetto' ? 72 : 1884,
+            versionName: version,
+            versionCode: code,
           ),
           sources[name]!.url,
         ),
     };
     provider.catalogStatus =
-        '2 compatible applications shown for this sample device';
+        '3 compatible applications shown for this sample device';
     final boundaryKey = GlobalKey();
     final theme = AppTheme.light;
     await tester.pumpWidget(
@@ -266,20 +283,30 @@ void main() {
                 ),
               ),
             ),
-            home: const HomeScreen(),
+            // Never inspect the local computer for installed games.
+            home: HomeScreen(
+              streamInstaller: SunshineInstall(
+                operatingSystem: 'windows',
+                environment: const {'ProgramFiles': r'C:\Program Files'},
+                exists: (path) async => path.endsWith('ZwiftLauncher.exe'),
+                run: (_, _) async => ProcessResult(1, 0, '', ''),
+              ),
+            ),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    // Asset decoding runs outside the test clock; wait before capturing the logo.
-    await tester.runAsync(
-      () => precacheImage(
-        const AssetImage('assets/branding/buy_me_a_coffee.png'),
-        tester.element(find.byType(HomeScreen)),
-      ),
-    );
+    // Asset decoding runs outside the test clock. Wait for both header images.
+    for (final image in const [
+      AssetImage('images/Icon.png'),
+      AssetImage('assets/branding/buy_me_a_coffee.png'),
+    ]) {
+      await tester.runAsync(
+        () => precacheImage(image, tester.element(find.byType(HomeScreen))),
+      );
+    }
     await tester.pumpAndSettle();
 
     Future<void> capture(String name) async {
@@ -327,6 +354,24 @@ void main() {
     await tester.pumpAndSettle();
     await openTool('File Manager');
     await capture('file-manager');
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Set up Game Streams'));
+    await tester.pumpAndSettle();
+    for (final game in SunshineInstall.games) {
+      await tester.runAsync(
+        () => precacheImage(
+          AssetImage('assets/stream-icons/${game.toLowerCase()}.png'),
+          tester.element(find.byType(CyclingStreamsDialog)),
+        ),
+      );
+    }
+    await tester.pumpAndSettle();
+    await capture('cycling-streams');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Set up Sunshine'), findsOneWidget);
+    await capture('sunshine');
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open tools menu'));

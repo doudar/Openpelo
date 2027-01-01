@@ -479,7 +479,7 @@ class _WirelessConnectScreenState extends State<WirelessConnectScreen> {
           TextButton(
             onPressed: () => Navigator.pop(context),
             style: TextButton.styleFrom(
-              foregroundColor: theme.colorScheme.onPrimary,
+              foregroundColor: theme.colorScheme.primary,
             ),
             child: const Text('Done'),
           ),
