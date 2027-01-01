@@ -21,7 +21,7 @@ class _Adb extends AdbService {
   }
 
   final logs = <String>[];
-  String Function() deviceLog = () => '2026-12-28 21:27:41\n$_log';
+  String Function() deviceLog = () => _log;
 
   @override
   bool get isMobile => false;
@@ -46,35 +46,27 @@ class _Adb extends AdbService {
 }
 
 void main() {
-  group('hasInstallRefusal', () {
-    const elapsed = Duration(seconds: 10);
+  group('installRefusals', () {
+    test('finds refusals with either line ending', () {
+      final refusals = installRefusals(_log);
+      expect(refusals, hasLength(1));
+      expect(installRefusals(_log.replaceAll('\n', '\r\n')), refusals);
+    });
 
-    test('finds a refusal from this install, with either line ending', () {
-      const output = '2026-12-28 21:27:45\n$_log';
-      expect(hasInstallRefusal(output, elapsed), isTrue);
+    test('tells apart refusals in the same second', () {
+      final later = _log.replaceAll('40.843', '40.950');
       expect(
-        hasInstallRefusal(output.replaceAll('\n', '\r\n'), elapsed),
-        isTrue,
+        installRefusals('$_log$later').difference(installRefusals(_log)),
+        hasLength(1),
       );
     });
 
-    test('ignores older refusals and unreadable output', () {
-      expect(hasInstallRefusal('2026-12-28 21:28:00\n$_log', elapsed), isFalse);
-      expect(hasInstallRefusal(_log, elapsed), isFalse);
-      expect(hasInstallRefusal('', elapsed), isFalse);
-    });
-
-    test('ignores the same words from another tag', () {
-      final other = _log.replaceAll(' PackageManager:', ' SomeApp:');
+    test('ignores other output and the same words from another tag', () {
+      expect(installRefusals(''), isEmpty);
       expect(
-        hasInstallRefusal('2026-12-28 21:27:45\n$other', elapsed),
-        isFalse,
+        installRefusals(_log.replaceAll(' PackageManager:', ' SomeApp:')),
+        isEmpty,
       );
-    });
-
-    test('handles an install spanning New Year', () {
-      final log = _log.replaceAll('12-28 21:27:40', '12-31 23:59:58');
-      expect(hasInstallRefusal('2027-01-01 00:00:02\n$log', elapsed), isTrue);
     });
   });
 
@@ -103,7 +95,7 @@ echo "\$*" >> "${temp.path}/commands"
       // A device can only refuse an install that has started.
       adb.deviceLog = () {
         final started = installPid.existsSync() && installPid.lengthSync() > 0;
-        return '2026-12-28 21:27:41\n${started ? _log : ''}';
+        return started ? _log : '';
       };
     });
     tearDown(() => temp.delete(recursive: true));
@@ -143,7 +135,7 @@ echo "\$*" >> "${temp.path}/commands"
     }
 
     test('a slow install without a refusal keeps running', () async {
-      adb.deviceLog = () => '2026-12-28 21:27:41\n';
+      adb.deviceLog = () => '';
       adb.slowInstallNotice = const Duration(milliseconds: 200);
       var finished = false;
       final install = adb
@@ -157,6 +149,33 @@ echo "\$*" >> "${temp.path}/commands"
       );
       Process.killPid(int.parse((await installPid.readAsString()).trim()));
       expect(await install, isNot(installRefusedMessage));
+    });
+
+    test('an earlier refusal does not stop a new install', () async {
+      adb.deviceLog = () => _log;
+      var finished = false;
+      final install = adb
+          .installApk('bike', '/a.apk')
+          .whenComplete(() => finished = true);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(finished, isFalse);
+      Process.killPid(int.parse((await installPid.readAsString()).trim()));
+      expect(await install, isNot(installRefusedMessage));
+    });
+
+    test('a new refusal is found after an earlier one', () async {
+      final newer = _log.replaceAll('40.843', '40.950');
+      adb.deviceLog = () {
+        final started = installPid.existsSync() && installPid.lengthSync() > 0;
+        return started ? '$_log$newer' : _log;
+      };
+      expect(
+        await adb
+            .installApk('bike', '/a.apk')
+            .timeout(const Duration(seconds: 10)),
+        installRefusedMessage,
+      );
+      await expectStopped();
     });
   });
 }

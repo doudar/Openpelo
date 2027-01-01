@@ -10,6 +10,7 @@ import 'package:openpelo/screens/home_screen.dart';
 import 'package:openpelo/services/adb_service.dart';
 import 'package:openpelo/services/apk_probe_service.dart';
 import 'package:openpelo/services/catalog_service.dart';
+import 'package:openpelo/services/install_refusal.dart';
 import 'package:openpelo/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,6 +49,7 @@ class _Adb extends AdbService {
   }) async {
     if (args.contains('stat')) return stat();
     if (args.contains('ls')) return list();
+    if (args.last == installRefusalLogCommand) return _ok();
     commands.add(args);
     switch (args[2]) {
       case 'push':

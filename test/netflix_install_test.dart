@@ -9,6 +9,7 @@ import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/services/adb_service.dart';
 import 'package:openpelo/services/apk_probe_service.dart';
 import 'package:openpelo/services/catalog_service.dart';
+import 'package:openpelo/services/install_refusal.dart';
 import 'package:openpelo/services/local_packages.dart';
 
 const _netflix = 'com.netflix.mediaclient';
@@ -37,6 +38,9 @@ class _Adb extends AdbService {
     Duration? timeout,
     bool logOutput = true,
   }) async {
+    if (args.last == installRefusalLogCommand) {
+      return ProcessResult(1, 0, '', '');
+    }
     commands.add(args.join(' '));
     if (args[2] == 'install-multiple') {
       if (installError != null) return ProcessResult(1, 1, '', installError);

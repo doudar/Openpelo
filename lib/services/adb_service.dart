@@ -238,12 +238,31 @@ class AdbService {
     return ProcessResult(process.pid, code, stdout, stderr);
   }
 
+  /// The refusals in the device log, or null if it can't be read.
+  Future<Set<String>?> _readInstallRefusals(String serial) async {
+    try {
+      final log = await runAdbCommand(
+        ['-s', serial, 'shell', installRefusalLogCommand],
+        allowFailure: true,
+        timeout: const Duration(seconds: 30),
+        logOutput: false,
+      );
+      return log.exitCode == 0 ? installRefusals(log.stdout.toString()) : null;
+    } catch (_) {
+      // The log is only a hint. Keep waiting for the install itself.
+      return null;
+    }
+  }
+
   /// Runs an install command, but gives up if the device log shows that its
   /// firmware refused the APK. Such devices never answer ADB, which would
   /// otherwise wait forever.
   Future<ProcessResult> _runInstall(String serial, List<String> args) async {
     if (isMobile) return runAdbCommand(args, allowFailure: true);
 
+    // Refusals of earlier installs. If this read fails, the first one that
+    // works is used, so an old refusal can never stop this install.
+    var earlier = await _readInstallRefusals(serial);
     final clock = Stopwatch()..start();
     final refused = Completer<ProcessResult>();
     var checking = false;
@@ -256,25 +275,16 @@ class AdbService {
       }
       if (checking || refused.isCompleted) return;
       checking = true;
-      try {
-        final log = await runAdbCommand(
-          ['-s', serial, 'shell', installRefusalLogCommand],
-          allowFailure: true,
-          timeout: const Duration(seconds: 30),
-          logOutput: false,
-        );
-        if (hasInstallRefusal(log.stdout.toString(), clock.elapsed)) {
-          // Wait one more check in case ADB is about to report the reason.
-          if (seen && !refused.isCompleted) {
-            refused.complete(ProcessResult(0, 1, '', installRefusedMessage));
-          }
-          seen = true;
-        }
-      } catch (_) {
-        // The log is only a hint. Keep waiting for the install itself.
-      } finally {
-        checking = false;
+      final refusals = await _readInstallRefusals(serial);
+      checking = false;
+      if (refusals == null) return;
+      final known = earlier ??= refusals;
+      if (refusals.difference(known).isEmpty) return;
+      // Wait one more check in case ADB is about to report the reason.
+      if (seen && !refused.isCompleted) {
+        refused.complete(ProcessResult(0, 1, '', installRefusedMessage));
       }
+      seen = true;
     }
 
     _installProcesses[args] = null;

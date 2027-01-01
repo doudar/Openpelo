@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openpelo/services/adb_service.dart';
+import 'package:openpelo/services/install_refusal.dart';
 
 void main() {
   group('built-in Netflix', () {
@@ -321,6 +322,9 @@ class InstallAdb extends AdbService {
     Duration? timeout,
     bool logOutput = true,
   }) async {
+    if (args.last == installRefusalLogCommand) {
+      return ProcessResult(1, 0, '', '');
+    }
     commands.add(args);
     return results.removeAt(0);
   }
