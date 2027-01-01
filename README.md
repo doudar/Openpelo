@@ -235,9 +235,9 @@ choose **Set Bike Studio as Default Home Screen** in the final step.
 
 [AfferFree](https://github.com/doudar/AfferFree) shares live
 metrics from a Peloton Bike, Bike+ or Tread with compatible Android apps.
-Open it once after installation so it can start on boot. The experimental
-build uses a temporary signing key. If an update uses a different key, you'll
-need to uninstall the previous version first, which removes its local data.
+Open it once after installation so it can start on boot. Releases now use a
+permanent signing key. If you installed an older build with a temporary key,
+you'll need to uninstall it once first, which removes its local data.
 
 Google Text-to-Speech uses Google-signed APKs from the Open GApps archive, pinned
 to a 2022 ARM64 build (Android 6.0+) and a legacy v3.16.6 ARM build (Android 4.4+).
