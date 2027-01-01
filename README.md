@@ -297,6 +297,9 @@ Open **Tools → Installed App Manager** to inspect apps on the selected device.
 
 - **Search apps** finds apps by name or Android package name. Enable **System
   apps** to include built-in apps, and use **Refresh** to reload the list.
+- **Size** shows the space each app takes on the tablet. It leaves out the app's
+  saved data, which Android doesn't share. Turn on **Largest first** to find
+  what to remove. Apps that are part of the system image have no size.
 - **Launch** starts an app and opens the remote screen view. **Force stop**
   stops the app; **App settings** opens its Android settings and the remote
   screen view so you can interact with them.
