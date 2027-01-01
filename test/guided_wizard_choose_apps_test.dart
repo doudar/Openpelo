@@ -177,6 +177,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('0 apps selected'), findsOneWidget);
+      expect(find.textContaining('The basics are selected'), findsNothing);
       expect(find.text('Skip to Quick Setup'), findsOneWidget);
 
       // The unavailable launcher recommendation is still explained inline.
@@ -200,8 +201,8 @@ void main() {
           isSystemApp: true,
         ),
         const InstalledAppModel(
-          packageName: 'com.spop.poverlay',
-          label: 'Grupetto',
+          packageName: 'org.mozilla.firefox',
+          label: 'Firefox',
           isSystemApp: false,
           versionCode: 10,
           versionName: '1.10',
@@ -210,10 +211,10 @@ void main() {
       await tester.tap(find.text('Retry Installed App Check'));
       await tester.pumpAndSettle();
 
-      // SmartSpin2k and Firefox remain. Don't substitute Lawnchair for Bike Studio.
+      // Only Grupetto is picked. Don't substitute Lawnchair for Bike Studio.
       expect(find.widgetWithText(Chip, 'Lawnchair Launcher'), findsNothing);
-      expect(find.text('2 apps selected'), findsOneWidget);
-      expect(find.text('Install Selected Apps (2)'), findsOneWidget);
+      expect(find.text('1 app selected'), findsOneWidget);
+      expect(find.text('Install Selected Apps (1)'), findsOneWidget);
       expect(find.text('Installed'), findsOneWidget);
     },
   );
@@ -278,7 +279,7 @@ void main() {
 
       // An existing Lawnchair installation should not trigger a launcher switch.
       expect(find.widgetWithText(Chip, 'Bike Studio'), findsNothing);
-      expect(find.text('3 apps selected'), findsOneWidget);
+      expect(find.text('1 app selected'), findsOneWidget);
       expect(
         find.text(
           'A custom third-party launcher is already installed on your tablet.',
@@ -321,8 +322,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Stock Peloton Home starts with Bike Studio selected.
-      expect(find.text('4 apps selected'), findsOneWidget);
+      // Stock Peloton Home starts with only the basics selected.
+      expect(find.widgetWithText(Chip, 'Grupetto'), findsOneWidget);
+      expect(find.widgetWithText(Chip, 'SmartSpin2k'), findsNothing);
+      expect(find.widgetWithText(Chip, 'Firefox'), findsNothing);
+      expect(find.text('2 apps selected'), findsOneWidget);
       expect(find.widgetWithText(Chip, 'Bike Studio'), findsOneWidget);
       expect(find.text('Lawnchair Launcher'), findsNothing);
 
@@ -333,7 +337,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.widgetWithText(Chip, 'Bike Studio'), findsNothing);
       expect(find.widgetWithText(Chip, 'Lawnchair Launcher'), findsOneWidget);
-      expect(find.text('4 apps selected'), findsOneWidget);
+      expect(find.text('2 apps selected'), findsOneWidget);
 
       // Expand Fitness and pick QZ Peloton Bike Nightly -> count becomes 5
       await tester.ensureVisible(find.textContaining('Show all Fitness apps'));
@@ -344,14 +348,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('QZ Peloton Bike Nightly'));
       await tester.pumpAndSettle();
-      expect(find.text('5 apps selected'), findsOneWidget);
+      expect(find.text('3 apps selected'), findsOneWidget);
 
       // Pick QZ Peloton Bike+ Nightly (shares org.cagnulen.qdomyoszwift) -> replaces QZ Peloton Bike Nightly, count stays 5!
       await tester.ensureVisible(find.text('QZ Peloton Bike+ Nightly'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('QZ Peloton Bike+ Nightly'));
       await tester.pumpAndSettle();
-      expect(find.text('5 apps selected'), findsOneWidget);
+      expect(find.text('3 apps selected'), findsOneWidget);
       expect(
         find.widgetWithText(Chip, 'QZ Peloton Bike Nightly'),
         findsNothing,
@@ -369,7 +373,7 @@ void main() {
 
       // Cached snapshot & user selections remain intact while "Refreshing…" displays
       expect(find.text('Refreshing…'), findsOneWidget);
-      expect(find.text('5 apps selected'), findsOneWidget);
+      expect(find.text('3 apps selected'), findsOneWidget);
       expect(find.widgetWithText(Chip, 'Lawnchair Launcher'), findsOneWidget);
       expect(
         find.widgetWithText(Chip, 'QZ Peloton Bike+ Nightly'),
@@ -398,7 +402,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Refreshing…'), findsNothing);
-      expect(find.text('5 apps selected'), findsOneWidget);
+      expect(find.text('3 apps selected'), findsOneWidget);
       expect(find.widgetWithText(Chip, 'Lawnchair Launcher'), findsOneWidget);
       expect(
         find.widgetWithText(Chip, 'QZ Peloton Bike+ Nightly'),
@@ -459,7 +463,7 @@ void main() {
       provider.isCheckingCatalog = false;
       provider.notifyListeners();
       await tester.pumpAndSettle();
-      expect(find.text('4 apps selected'), findsOneWidget);
+      expect(find.text('2 apps selected'), findsOneWidget);
     },
   );
 
@@ -582,7 +586,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('3 apps selected'), findsOneWidget);
+    expect(find.text('1 app selected'), findsOneWidget);
     expect(find.widgetWithText(Chip, 'Bike Studio'), findsNothing);
     expect(
       find.textContaining('could not check your current launcher'),

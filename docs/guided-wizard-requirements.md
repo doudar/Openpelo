@@ -105,7 +105,7 @@ Both the main screen's `Recommended` filter (`lib/services/app_categories.dart`)
 | **7** | `Media & streaming` | **Moonlight Streaming** (`moonlight`) | Stream Zwift/desktop from a PC/Mac via Sunshine; *"Show all Media & streaming apps" reveals Netflix, Plex, Jellyfin, SmartTube, LibreTube, NewPipe, Steam Link, Hulu, Paramount+, PBS, NBC, etc.* |
 
 #### Selection Mechanics & Safety Rules
-- **Pre-selection (Opt-out Essentials):** Compatible recommended apps that are **not yet installed** on the connected tablet start pre-selected so a typical user can review, adjust if desired, and click **Install** immediately.
+- **Pre-selection (Basics only):** Peloton tablets are short on memory and storage, so only **Grupetto** and **Bike Studio** start pre-selected, when compatible and **not yet installed**. The other recommended apps are badged `Recommended` and left for the user to add.
 - **"Show all [Category] apps (N)" Expander:** Each category card initially shows only its recommended app(s) (plus any non-recommended app the user checks) with an inline toggle to expand the full compatible catalog for that category.
 - **Single-select launchers** — Preselect **Bike Studio** when compatible and available. Start with *"None / Keep current launcher"* when a custom launcher is already installed or Bike Studio is unavailable. Choosing **Lawnchair** or another alternative replaces the current selection.
 - **Additive-Only for Installed Apps:**
@@ -174,5 +174,5 @@ Once installation completes (or immediately if 0 installs were queued), presents
 - [ ] Re-opening `Guided Setup` when a device is already connected jumps directly to Step 3 (`Choose Your Apps`) while allowing navigation back to Steps 1–2 via the top stepper.
 - [ ] Steps 1 & 2 display bundled WebP diagrams, Peloton screenshots, and looping UI clips, plus live 3-stage `UsbDiagnosticsService` connection checks, Wi-Fi ADB fallback, and a troubleshooting drawer.
 - [ ] `apps_config.json` and `lib/services/app_categories.dart` share one recommendation list (`bike-studio`, `smartspin2k`, `grupetto`, `afferfree`, `google-tts`, `openpelo`, `aurora-store`, `firefox`, `material-files`, `moonlight`). Both Lawnchair builds remain optional under *"Show all Launchers apps"* when compatible.
-- [ ] Step 3 displays all 7 categories in setup-priority order on one screen, pre-selects missing compatible recommended apps, enforces single-select in `Launchers`, badges already-installed apps without ever uninstalling on uncheck, and provides a sticky install summary bar.
+- [ ] Step 3 displays all 7 categories in setup-priority order on one screen, pre-selects only the missing basics (Grupetto and Bike Studio), enforces single-select in `Launchers`, badges already-installed apps without ever uninstalling on uncheck, and provides a sticky install summary bar.
 - [ ] Step 4 shows clean per-app download/install progress and concludes with one-click `Set Default Launcher`, one-click `Enable Wi-Fi ADB`, and a dynamically filtered *"Next Steps on Your Peloton"* checklist with blog and video links.

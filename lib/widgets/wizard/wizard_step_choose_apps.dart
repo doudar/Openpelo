@@ -285,6 +285,9 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
               }
             } else {
               for (final app in recommended) {
+                if (!wizardStarterAppIds.contains(app.recommendationId)) {
+                  continue;
+                }
                 final installed = state.cachedInstalledApps[app.catalogKey];
                 if (app.installAction(installed) ==
                     CatalogInstallAction.install) {
@@ -469,7 +472,13 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
                             const SizedBox(height: 4),
                             Text(
                               target.isPeloton
-                                  ? 'Recommended essentials not yet on ${target.name ?? target.serial} are pre-selected. Unchecking never uninstalls existing apps.'
+                                  ? selectedApps.any(
+                                          (app) => wizardStarterAppIds.contains(
+                                            app.recommendationId,
+                                          ),
+                                        )
+                                        ? 'The basics are selected. Your Peloton has limited space, so add only what you will use. Unchecking never uninstalls existing apps.'
+                                        : 'Your Peloton has limited space, so add only what you will use. Unchecking never uninstalls existing apps.'
                                   : 'Nothing is pre-selected for ${target.name ?? target.serial}. Unchecking never uninstalls existing apps.',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: colorScheme.onSurfaceVariant,

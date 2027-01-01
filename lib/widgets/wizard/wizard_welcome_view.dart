@@ -79,7 +79,7 @@ class WizardWelcomeView extends StatelessWidget {
                         _WelcomeStepRow(
                           number: '3',
                           text:
-                              'Review recommended apps category by category — pre-selected and customizable',
+                              'Choose your apps — start with the basics and add only what you will use',
                         ),
                         SizedBox(height: 10),
                         _WelcomeStepRow(

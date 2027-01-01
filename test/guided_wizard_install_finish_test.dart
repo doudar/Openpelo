@@ -323,6 +323,9 @@ void main() {
       expect(find.text('Installed'), findsNWidgets(3));
       expect(find.text('Retry'), findsNothing);
       expect(find.textContaining('tap Bike Status'), findsOneWidget);
+      // Grupetto alone gets no SmartSpin2k steps.
+      expect(find.textContaining('Tap Show metrics'), findsOneWidget);
+      expect(find.textContaining('SmartSpin2k'), findsNothing);
       expect(find.textContaining('Lawnchair Landscape Rotation'), findsNothing);
       expect(adb.defaultLauncher, 'com.onepeloton.Launcher/.MainActivity');
       final setHome = find.text('Set Bike Studio as Default Home Screen');
@@ -742,6 +745,40 @@ void main() {
     expect(find.textContaining('AfferFree First-Run Startup'), findsNothing);
   });
 
+  testWidgets('SmartSpin2k without Grupetto says to add Grupetto', (
+    tester,
+  ) async {
+    final provider = AppProvider(adbService: _Step4Adb());
+    addTearDown(provider.dispose);
+    final bike = _usbBike();
+    provider.devices = [bike];
+    provider.selectedDevice = bike;
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppProvider>.value(
+        value: provider,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: WizardStepInstallFinish(
+              session: WizardInstallSession(
+                deviceScopeKey: bike.identityKey!,
+                queuedApps: const [],
+                preExistingInstalledPackages: const {'com.ss2k.companion'},
+                catalogLauncherPackages: const {},
+              ),
+              onBackToChooseApps: () {},
+              onDone: () {},
+              onSessionChanged: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('add Grupetto'), findsOneWidget);
+    expect(find.textContaining('BLE TX'), findsNothing);
+  });
+
   testWidgets('signature prompt still appears after leaving Step 4', (
     tester,
   ) async {
@@ -847,6 +884,7 @@ void main() {
         preExistingInstalledPackages: const {
           'app.lawnchair',
           'com.spop.poverlay',
+          'com.ss2k.companion',
           'com.google.android.tts',
           'org.afferfree',
         },

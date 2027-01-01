@@ -18,6 +18,10 @@ const recommendedAppIds = <String>[
   'moonlight',
 ];
 
+/// What Guided Setup picks for a first-time rider. Peloton tablets are short on
+/// memory and storage, so every other recommendation is left for them to add.
+const wizardStarterAppIds = <String>{bikeStudioRecommendationId, 'grupetto'};
+
 class WizardCategorySpec {
   final String category;
   final String title;

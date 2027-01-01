@@ -229,7 +229,9 @@ Browsers, Files, Media & streaming, and Accessibility.
 
 **Guided Setup** preselects **Bike Studio** on compatible tablets with only
 the stock launcher. If you already have a custom launcher, the wizard selects
-**None / Keep current launcher**. To choose Lawnchair instead, expand
+**None / Keep current launcher**. It also preselects **Grupetto** if it isn't
+installed. Other recommended apps are yours to add, because Peloton tablets
+have limited memory and storage. To choose Lawnchair instead, expand
 **Show all Launchers apps**. To open Bike Studio when you press Home,
 choose **Set Bike Studio as Default Home Screen** in the final step.
 
