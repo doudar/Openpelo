@@ -46,6 +46,7 @@ class _QuietAdb extends AdbService {
   _QuietAdb() : super(onLog: (_, _) {});
   final logged = <bool>[];
   int exitCode = 0;
+  String? platform;
 
   @override
   bool get isMobile => false;
@@ -61,7 +62,8 @@ class _QuietAdb extends AdbService {
     return ProcessResult(
       1,
       exitCode,
-      'com.onepeloton.Launcher/.MainActivity\ncom.example.home/.Home\n',
+      platform ??
+          'com.onepeloton.Launcher/.MainActivity\ncom.example.home/.Home\n',
       '',
     );
   }
@@ -260,6 +262,29 @@ void main() {
     expect(quiet.logged, [false]);
     quiet.exitCode = 1;
     expect(await quiet.homeScreenPackages('tablet'), isEmpty);
+  });
+
+  test('an unanswered bike check is not a no', () async {
+    final quiet = _QuietAdb();
+    final tablet = DeviceModel(
+      serial: 'tablet',
+      status: 'device',
+      transport: 'usb',
+      name: 'PLTN-TTR01',
+    );
+    for (final (answer, original) in const [
+      ('v1', true),
+      ('titan', false),
+      ('null', null),
+      ('unknown', null),
+      ('', null),
+    ]) {
+      quiet.platform = '$answer\n';
+      expect(await quiet.isOriginalPelotonBike(tablet), original);
+    }
+    quiet.platform = 'v1';
+    quiet.exitCode = 1;
+    expect(await quiet.isOriginalPelotonBike(tablet), isNull);
   });
 
   test('a phone is offered nothing', () async {

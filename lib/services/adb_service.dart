@@ -1814,7 +1814,9 @@ class AdbService {
         logOutput: false,
       );
       if (result.exitCode != 0) return null;
-      return result.stdout.toString().trim().toLowerCase() == 'v1';
+      final platform = result.stdout.toString().trim().toLowerCase();
+      if (const {'', 'null', 'unknown'}.contains(platform)) return null;
+      return platform == 'v1';
     } catch (_) {
       return null;
     }
