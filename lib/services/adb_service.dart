@@ -1799,13 +1799,13 @@ class AdbService {
 
   /// Whether this is the original Peloton Bike. Only that bike uses the RB1V
   /// tablets. Newer tablets are shared with other machines, so Peloton's own
-  /// platform setting decides.
-  Future<bool> isOriginalPelotonBike(DeviceModel device) async {
+  /// platform setting decides. Null means the tablet couldn't say.
+  Future<bool?> isOriginalPelotonBike(DeviceModel device) async {
     if (RegExp(r'\bRB1V', caseSensitive: false).hasMatch(device.name ?? '')) {
       return true;
     }
     // OpenPelo running on the tablet has no ADB to ask with.
-    if (device.transport == 'local') return false;
+    if (device.transport == 'local') return null;
     try {
       // No timeout: on Android, one would close the whole connection.
       final result = await runAdbCommand(
@@ -1813,10 +1813,10 @@ class AdbService {
         allowFailure: true,
         logOutput: false,
       );
-      return result.exitCode == 0 &&
-          result.stdout.toString().trim().toLowerCase() == 'v1';
+      if (result.exitCode != 0) return null;
+      return result.stdout.toString().trim().toLowerCase() == 'v1';
     } catch (_) {
-      return false;
+      return null;
     }
   }
 

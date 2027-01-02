@@ -17,13 +17,13 @@ const _stockHome = 'com.onepeloton.Launcher';
 
 class _Adb extends AdbService {
   _Adb() : super(onLog: (_, _) {});
-  bool originalBike = false;
+  bool? originalBike = false;
   Set<String> launchers = {_stockHome};
   void Function()? onLaunchers;
   List<String> packages = [];
 
   @override
-  Future<bool> isOriginalPelotonBike(DeviceModel device) async => originalBike;
+  Future<bool?> isOriginalPelotonBike(DeviceModel device) async => originalBike;
 
   @override
   Future<Set<String>> homeScreenPackages(String serial) async {
@@ -74,6 +74,10 @@ class _Provider extends AppProvider {
 
   @override
   bool isCatalogAppPending(AppModel app) => pending.contains(app);
+
+  bool isCatalogAppInstalled(String package) => availableApps.values.any(
+    (app) => app.androidPackage == package && installedAppFor(app) != null,
+  );
 
   @override
   Future<void> queueCatalogAction(
@@ -154,11 +158,15 @@ void main() {
   });
 
   test('having the basics is never a guess', () async {
-    adb.packages = ['com.spop.poverlay'];
-    // The home screen check failed, so nothing is offered or claimed.
+    adb.packages = ['com.spop.poverlay', 'io.github.jimbasilio.bikestudio'];
     adb.launchers = {};
     expect(await basics(), isEmpty);
-    expect(provider.hasBasicApps, isFalse);
+    expect(provider.hasBasicApps, isFalse, reason: 'no home screens');
+    adb.launchers = {_stockHome};
+    adb.originalBike = null;
+    expect(await basics(), isEmpty);
+    expect(provider.hasBasicApps, isFalse, reason: 'unknown bike');
+    adb.originalBike = false;
     // An app missing from the catalog isn't one the rider has.
     adb.packages = ['io.github.jimbasilio.bikestudio'];
     adb.launchers = {_stockHome};
@@ -171,11 +179,33 @@ void main() {
     expect(provider.hasBasicApps, isFalse);
   });
 
-  test('an install still running is not finished', () async {
+  test('an update still running is not finished', () async {
+    adb.packages = ['com.spop.poverlay', 'io.github.jimbasilio.bikestudio'];
     await basics();
-    provider.pending.addAll(provider.missingBasicApps);
-    expect(provider.missingBasicApps, isEmpty);
+    expect(provider.hasBasicApps, isTrue);
+    provider.pending.add(provider.availableApps['Grupetto']!);
     expect(provider.hasBasicApps, isFalse);
+  });
+
+  test('a removed home screen is never counted from an older check', () async {
+    const studio = 'io.github.jimbasilio.bikestudio';
+    adb.packages = ['com.spop.poverlay', studio];
+    adb.launchers = {_stockHome, studio};
+    await basics();
+    expect(provider.hasBasicApps, isTrue);
+    adb.packages = ['com.spop.poverlay'];
+    final seen = <bool>[];
+    provider.addListener(() {
+      if (!provider.isCatalogAppInstalled(studio)) {
+        seen.add(provider.hasBasicApps);
+      }
+    });
+    adb.launchers = {_stockHome};
+    await provider.refreshInstalledApps();
+    await pumpEventQueue();
+    expect(seen, isNotEmpty);
+    expect(seen, everyElement(isFalse));
+    expect(provider.missingBasicApps.single.name, 'Bike Studio');
   });
 
   test('a home screen the rider chose is kept', () async {

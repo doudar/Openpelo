@@ -163,6 +163,9 @@ class AppProvider with ChangeNotifier {
   bool _basicsOriginalBike = false;
   Set<String> _basicsHomePackages = const {};
 
+  /// Whether both checks worked and match the installed apps shown now.
+  bool _basicsConfirmed = false;
+
   bool get _basicsChecked =>
       catalogDevice?.isPeloton == true &&
       hasInstalledAppInfo &&
@@ -183,7 +186,7 @@ class AppProvider with ChangeNotifier {
   /// [missingBasicApps] isn't enough: a check may have failed, an app may be
   /// unavailable, or an install may still be running.
   bool get hasBasicApps {
-    if (!_basicsChecked || _basicsHomePackages.isEmpty) return false;
+    if (!_basicsChecked || !_basicsConfirmed) return false;
     final byId = {for (final app in recommendedApps) app.recommendationId: app};
     return categories
         .wizardStarterAppIds(isOriginalBike: _basicsOriginalBike)
@@ -244,8 +247,9 @@ class AppProvider with ChangeNotifier {
       return;
     }
     _basicsTarget = target;
-    _basicsOriginalBike = originalBike;
+    _basicsOriginalBike = originalBike ?? false;
     _basicsHomePackages = homePackages;
+    _basicsConfirmed = originalBike != null && homePackages.isNotEmpty;
     notifyListeners();
   }
 
@@ -1103,6 +1107,7 @@ class AppProvider with ChangeNotifier {
           ? await _localPackages.catalogInstalledApps(packages)
           : await _adbService.catalogInstalledApps(target.serial);
       if (!current()) return;
+      _basicsConfirmed = false;
       _inventoryTarget = target;
       _installedApps = {
         for (final app in installed)
@@ -3047,7 +3052,7 @@ class AppProvider with ChangeNotifier {
     if (device == null || !device.isPeloton) return false;
     _setBusy(true);
     try {
-      return await _adbService.isOriginalPelotonBike(device);
+      return await _adbService.isOriginalPelotonBike(device) ?? false;
     } finally {
       _setBusy(false);
     }
