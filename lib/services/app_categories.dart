@@ -18,6 +18,16 @@ const recommendedAppIds = <String>[
   'moonlight',
 ];
 
+/// What Guided Setup picks for a first-time rider. Peloton tablets are short on
+/// memory and storage, so every other recommendation is left for them to add.
+/// A SmartSpin2k gives the original Bike the automatic resistance that a Bike+
+/// already has.
+Set<String> wizardStarterAppIds({required bool isOriginalBike}) => {
+  bikeStudioRecommendationId,
+  'grupetto',
+  if (isOriginalBike) ...{'smartspin2k', 'openpelo', 'material-files'},
+};
+
 class WizardCategorySpec {
   final String category;
   final String title;

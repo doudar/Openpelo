@@ -1796,6 +1796,27 @@ class AdbService {
     return results;
   }
 
+  /// Whether this is the original Peloton Bike. Only that bike uses the RB1V
+  /// tablets. Newer tablets are shared with other machines, so Peloton's own
+  /// platform setting decides.
+  Future<bool> isOriginalPelotonBike(DeviceModel device) async {
+    if (RegExp(r'\bRB1V', caseSensitive: false).hasMatch(device.name ?? '')) {
+      return true;
+    }
+    try {
+      // No timeout: on Android, one would close the whole connection.
+      final result = await runAdbCommand(
+        ['-s', device.serial, 'shell', 'settings get global peloton_platform'],
+        allowFailure: true,
+        logOutput: false,
+      );
+      return result.exitCode == 0 &&
+          result.stdout.toString().trim().toLowerCase() == 'v1';
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Get installed launcher (home) apps on the device.
   /// Returns a list of maps with 'package', 'component', and 'label' keys.
   Future<List<Map<String, String>>> getInstalledLaunchers(String serial) async {
