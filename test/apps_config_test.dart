@@ -75,11 +75,12 @@ void main() {
     }
   });
 
-  test('AfferFree selects the service APK and rejects USB diagnostics', () {
+  test('AfferFree selects the service APK and rejects test builds', () {
     final app = AppModel.fromJson('AfferFree', catalog['AfferFree']);
     expect(app.category, 'Fitness');
     expect(app.packageId, 'org.afferfree');
-    const service = 'AfferFree-0.4.0-test-key.apk';
+    const service = 'AfferFree-0.4.0.apk';
+    const preview = 'AfferFree-0.4.0-test-key.apk';
     const diagnostics = 'AfferFree-0.4.0-usb-debug.apk';
     String select(List<String> names) => selectApkAssetName(
       names,
@@ -87,8 +88,9 @@ void main() {
       globPattern: app.assetPattern,
     );
 
-    expect(select([diagnostics, service]), service);
-    expect(() => select([diagnostics]), throwsStateError);
+    expect(select(['AfferFree-0.3.7.apk']), 'AfferFree-0.3.7.apk');
+    expect(select([diagnostics, preview, service]), service);
+    expect(() => select([diagnostics, preview]), throwsStateError);
   });
 
   test('NewPipe selects the standard APK when the release version changes', () {
