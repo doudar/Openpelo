@@ -28,6 +28,7 @@ class _Tablet extends AdbService {
   final granted = <String>{};
   final batteryExempt = <String>{'com.android.shell'};
   final commands = <String>[];
+  String hardware = 'HW_BIKE';
   void Function(String command)? onCommand;
 
   @override
@@ -44,7 +45,7 @@ class _Tablet extends AdbService {
     final parts = command.split(' ');
     String out = '';
     if (command.startsWith('getprop')) {
-      out = 'Peloton\nHW_BIKE\n';
+      out = 'Peloton\n$hardware\n';
     } else if (command.startsWith('pm list packages')) {
       out = hasGrupetto ? 'package:$grupettoPackage\n' : '';
     } else if (command.startsWith('appops get')) {
@@ -253,6 +254,31 @@ void main() {
         isNull,
       );
       expect(changedAnything(), isFalse);
+    });
+
+    test('an address handed over partway changes nothing', () async {
+      tablet.onCommand = (command) {
+        if (command.startsWith('appops get')) tablet.hardware = 'HW_OTHER';
+      };
+      expect(
+        await provider.checkRideSetup(bike, fix: RideCheck.values.toSet()),
+        isNull,
+      );
+      expect(changedAnything(), isFalse);
+    });
+
+    test('results from a replaced tablet are not reported', () async {
+      tablet.onCommand = (command) {
+        if (command.startsWith('appops get')) tablet.hardware = 'HW_OTHER';
+      };
+      expect(await provider.checkRideSetup(bike), isNull);
+    });
+
+    test('another tablet cannot confirm the numbers', () async {
+      tablet.overlayRunning = true;
+      expect(await provider.isGrupettoOverlayRunning(bike), isTrue);
+      tablet.hardware = 'HW_OTHER';
+      expect(await provider.isGrupettoOverlayRunning(bike), isNull);
     });
 
     test('choosing another tablet partway stops the changes', () async {
@@ -471,6 +497,57 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('You’re ready to ride'), findsNothing);
       expect(find.text('Your ride numbers aren’t on yet'), findsOneWidget);
+    });
+
+    testWidgets('no answer is not called ready', (tester) async {
+      await show(tester, installedNow: true, size: const Size(360, 740));
+      await tap(tester, 'Continue');
+      tablet.reachable = false;
+      await tap(tester, 'Yes, I see them');
+      expect(find.text('You’re ready to ride'), findsNothing);
+      expect(find.text('OpenPelo couldn’t check your bike'), findsOneWidget);
+      await tap(tester, 'Check again');
+      expect(find.text('You’re ready to ride'), findsNothing);
+      tablet
+        ..reachable = true
+        ..overlayRunning = true;
+      await tap(tester, 'Check again');
+      expect(find.text('You’re ready to ride'), findsOneWidget);
+    });
+
+    testWidgets('a rider can confirm when the bike cannot', (tester) async {
+      await show(tester, installedNow: true);
+      await tap(tester, 'Continue');
+      tablet.reachable = false;
+      await tap(tester, 'Yes, I see them');
+      // The settings page shows numbers too, so they must outlast it.
+      expect(find.textContaining('Show metrics'), findsOneWidget);
+      expect(find.textContaining('settings page goes away'), findsOneWidget);
+      await tap(tester, 'My numbers are there');
+      expect(find.text('You’re ready to ride'), findsOneWidget);
+    });
+
+    testWidgets('a rider without numbers gets help while offline', (
+      tester,
+    ) async {
+      await show(tester, installedNow: true);
+      await tap(tester, 'Continue');
+      tablet.reachable = false;
+      await tap(tester, 'Yes, I see them');
+      await tap(tester, 'They’re not there');
+      expect(find.text('Let’s try that again'), findsOneWidget);
+      expect(find.text('Open Grupetto again'), findsOneWidget);
+    });
+
+    testWidgets('results from another tablet are not left on the page', (
+      tester,
+    ) async {
+      tablet.onCommand = (command) {
+        if (command.startsWith('appops get')) tablet.hardware = 'HW_OTHER';
+      };
+      await show(tester, installedNow: true);
+      expect(find.text('OpenPelo can’t reach your bike'), findsOneWidget);
+      expect(find.text('Grupetto is on your bike'), findsNothing);
     });
 
     testWidgets('unplugging does not change the instructions', (tester) async {

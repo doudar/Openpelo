@@ -9,7 +9,7 @@ import '../../services/ride_setup.dart';
 import '../../theme/app_theme.dart';
 import '../mcp_server_dialog.dart';
 
-enum RideSetupStage { checking, tryIt, notShowing, ready }
+enum RideSetupStage { checking, tryIt, unsure, notShowing, ready }
 
 /// Setup progress for one tablet. It lives in the install session, so leaving
 /// and reopening the last step neither repeats nor loses it.
@@ -85,6 +85,8 @@ class RideSetupController extends ChangeNotifier {
       _update(() {
         working = false;
         unreachable = found == null;
+        // Anything read so far may have come from another tablet.
+        if (found == null) results.clear();
         if (found != null) {
           final off = toFix;
           if (fix) refused.addAll(off);
@@ -154,11 +156,25 @@ class RideSetupController extends ChangeNotifier {
       _update(() {
         working = false;
         overlayRunning = running;
-        stage = running == false
-            ? RideSetupStage.notShowing
-            : RideSetupStage.ready;
+        stage = switch (running) {
+          true => RideSetupStage.ready,
+          false => RideSetupStage.notShowing,
+          null => RideSetupStage.unsure,
+        };
       });
     }
+  }
+
+  /// The tablet can't answer, so the rider looked for themselves.
+  void riderConfirmed() {
+    if (working) return;
+    _update(() => stage = RideSetupStage.ready);
+  }
+
+  /// Another check would fail too, so go straight to what the rider can do.
+  void riderSeesNothing() {
+    if (working) return;
+    _update(() => stage = RideSetupStage.notShowing);
   }
 }
 
@@ -204,6 +220,7 @@ class WizardRideSetup extends StatelessWidget {
       return switch (controller.stage) {
         RideSetupStage.checking => _checking(context, provider),
         RideSetupStage.tryIt => _tryIt(context, provider),
+        RideSetupStage.unsure => _unsure(context, provider),
         RideSetupStage.notShowing => _notShowing(context, provider),
         RideSetupStage.ready => _ready(context, provider),
       };
@@ -370,6 +387,41 @@ class WizardRideSetup extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+
+  Widget _unsure(BuildContext context, AppProvider provider) {
+    final c = controller;
+    return _RideCard(
+      border: AppColors.warning,
+      heading: 'OpenPelo couldn’t check your bike',
+      body:
+          'Turn the bike’s screen on and check the cable or Wi-Fi. Then check again.',
+      children: [
+        if (c.working)
+          const _Working('Checking the bike…')
+        else ...[
+          _primary('Check again', () => unawaited(c.confirmNumbers(provider))),
+          const SizedBox(height: 24),
+          _title(context, 'Or look for yourself'),
+          const SizedBox(height: 10),
+          for (final (i, step) in const [
+            'On the bike, if you see **Show metrics**, tap it.',
+            'Tap **Ride (hide settings)**. The settings page goes away.',
+            'Your ride numbers should still be on the screen.',
+          ].indexed)
+            _NumberedStep(number: i + 1, text: step),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              _secondary('My numbers are there', c.riderConfirmed),
+              _secondary('They’re not there', c.riderSeesNothing),
+            ],
+          ),
+        ],
+      ],
     );
   }
 

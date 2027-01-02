@@ -3137,6 +3137,7 @@ class AppProvider with ChangeNotifier {
         var state = await service.check(target, item);
         if (_disposed || selectedDevice != target) return null;
         if (state == RideCheckState.needsFix && fix.contains(item)) {
+          if (!await _isRideTarget(target)) return null;
           await service.allow(target, item);
           state = await service.check(target, item);
           if (_disposed || selectedDevice != target) return null;
@@ -3148,11 +3149,8 @@ class AppProvider with ChangeNotifier {
           break;
         }
       }
-      // A tablet unplugged partway answers nothing. Say so instead.
-      if (results.containsValue(RideCheckState.unknown) &&
-          !await _isRideTarget(target)) {
-        return null;
-      }
+      // The tablet may have been unplugged or replaced partway.
+      if (!await _isRideTarget(target)) return null;
       for (final entry in results.entries) {
         _onLog(
           'Grupetto setup, ${entry.key.name}: ${entry.value.name}',
@@ -3193,7 +3191,7 @@ class AppProvider with ChangeNotifier {
 
   /// Whether Grupetto's numbers are on screen, or null if unknown.
   Future<bool?> isGrupettoOverlayRunning(DeviceModel target) async {
-    if (selectedDevice != target) return null;
+    if (selectedDevice != target || !await _isRideTarget(target)) return null;
     return await RideSetupService(_adbService).isOverlayRunning(target);
   }
 

@@ -1075,6 +1075,7 @@ class AdbService {
           'getprop ro.product.manufacturer; getprop ro.serialno',
         ],
         allowFailure: true,
+        logOutput: false, // Exported logs would carry the serial number.
         timeout: const Duration(seconds: 5),
       );
       final lines = result.stdout.toString().trim().split(RegExp(r'\r?\n'));
