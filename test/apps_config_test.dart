@@ -59,7 +59,7 @@ void main() {
     );
     expect(
       app('Bike Studio').worksOnLabel,
-      'Works on Bike+. Not confirmed on original Bike',
+      'Works on Bike+ and original Bike with the Gen 2 screen',
     );
     expect(
       app('AfferFree').worksOnLabel,

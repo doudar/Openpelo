@@ -2,7 +2,7 @@
   "apps": {
     "SmartSpin2k": {
       "category": "Fitness",
-      "needs": "a SmartSpin2k device",
+      "needs": "a SmartSpin2k, or a Bluetooth smart trainer (FTMS) for workouts only",
       "works_on": ["Bike+", "original Bike", "other spin bikes"],
       "recommendation_id": "smartspin2k",
       "url": "https://api.github.com/repos/doudar/SS2kConfigApp/releases/latest",
@@ -27,7 +27,7 @@
       "url": "https://api.github.com/repos/madooroy/Gregario/releases/latest",
       "asset_name": "Gregario.apk",
       "package_id": "com.madooroy.gregario",
-      "description": "Structured intervals.icu workouts in a floating panel on a Peloton Bike+ or any bike with a SmartSpin2k. ERG targets, knob override, .fit upload.\nNeeds Grupetto on a Peloton, or a SmartSpin2k on other bikes."
+      "description": "Structured intervals.icu workouts in a floating panel on a Peloton Bike, Bike+ or any bike with a SmartSpin2k. ERG targets, knob override, .fit upload.\nNeeds Grupetto on a Peloton, or a SmartSpin2k on other bikes. On the original Bike, you follow targets with the knob unless you have a SmartSpin2k."
     },
     "AfferFree": {
       "category": "Fitness",
@@ -168,8 +168,7 @@
     },
     "Bike Studio": {
       "category": "Launchers",
-      "works_on": ["Bike+"],
-      "unconfirmed_on": ["original Bike"],
+      "works_on": ["Bike+", "original Bike with the Gen 2 screen"],
       "recommendation_id": "bike-studio",
       "url": "https://api.github.com/repos/jimbasilio/bike-studio/releases/latest",
       "asset_name": "bike-studio-v0.9.7.apk",
