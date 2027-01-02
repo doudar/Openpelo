@@ -125,7 +125,7 @@ class _AppListWidgetState extends State<AppListWidget> {
         }
 
         final apps = provider.visibleApps;
-        final remaining = provider.missingRecommendedApps.length;
+        final basics = provider.missingBasicApps;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -181,18 +181,18 @@ class _AppListWidgetState extends State<AppListWidget> {
                     )
                   else if (provider.selectedAppCategory == 'Recommended' &&
                       provider.appStatusFilter != AppStatusFilter.installed &&
-                      remaining > 0)
-                    TextButton.icon(
-                      onPressed: provider.canQueueCatalogActions
-                          ? () => provider.installRecommendedApps(
-                              widget.onConfirmReinstall,
-                            )
-                          : null,
-                      icon: const Icon(Icons.download_outlined, size: 18),
-                      label: Text(
-                        remaining == provider.recommendedApps.length
-                            ? 'Install all recommended ($remaining)'
-                            : 'Install remaining ($remaining)',
+                      basics.isNotEmpty)
+                    Tooltip(
+                      message:
+                          'Installs ${basics.map((a) => a.name).join(', ')}',
+                      child: TextButton.icon(
+                        onPressed: provider.canQueueCatalogActions
+                            ? () => provider.installBasicApps(
+                                widget.onConfirmReinstall,
+                              )
+                            : null,
+                        icon: const Icon(Icons.download_outlined, size: 18),
+                        label: Text('Install the basics (${basics.length})'),
                       ),
                     ),
                 ],

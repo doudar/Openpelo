@@ -158,6 +158,78 @@ class AppProvider with ChangeNotifier {
   List<AppModel> get recommendedApps =>
       categories.recommendedApps(availableApps.values);
 
+  DeviceModel? _basicsTarget;
+  bool _basicsOriginalBike = false;
+  Set<String> _basicsHomePackages = const {};
+
+  /// What Guided Setup would pick that this Peloton doesn't have yet.
+  List<AppModel> get missingBasicApps {
+    final device = catalogDevice;
+    if (device == null ||
+        !device.isPeloton ||
+        !hasInstalledAppInfo ||
+        _basicsTarget != device) {
+      return const [];
+    }
+    final ids = categories.wizardStarterAppIds(
+      isOriginalBike: _basicsOriginalBike,
+    );
+    // Every tablet has a Home app, so an empty list means the check failed and
+    // a launcher the rider chose could have been missed.
+    final keepLauncher =
+        _basicsHomePackages.isEmpty ||
+        categories.hasCustomLauncher(
+          homePackages: _basicsHomePackages,
+          installedPackages: _installedApps!.keys.toSet(),
+          catalogLauncherPackages: {
+            ...categories.defaultCatalogLauncherPackages,
+            for (final app in availableApps.values)
+              if (app.category == 'Launchers') ?app.androidPackage,
+          },
+          nonSystemPackages: nonSystemPackages,
+        );
+    return [
+      for (final app in recommendedApps)
+        if (ids.contains(app.recommendationId) &&
+            !(keepLauncher && app.category == 'Launchers') &&
+            installedAppFor(app) == null &&
+            !isCatalogAppPending(app))
+          app,
+    ];
+  }
+
+  Future<void> installBasicApps(
+    Future<bool> Function(String appName) onConfirmReinstall,
+  ) async {
+    await Future.wait([
+      for (final app in missingBasicApps)
+        queueCatalogAction(
+          app,
+          uninstall: false,
+          onConfirmReinstall: onConfirmReinstall,
+        ),
+    ]);
+  }
+
+  /// Learns which bike this is and its home screens. Read again with the
+  /// installed apps, because adding or removing one can change the answer.
+  Future<void> _checkBasics(DeviceModel target, int generation) async {
+    if (!target.isPeloton) return;
+    final originalBike = await _adbService.isOriginalPelotonBike(target);
+    final homePackages = target.transport == 'local'
+        ? const <String>{}
+        : await _adbService.homeScreenPackages(target.serial);
+    if (_disposed ||
+        generation != _inventoryGeneration ||
+        catalogDevice != target) {
+      return;
+    }
+    _basicsTarget = target;
+    _basicsOriginalBike = originalBike;
+    _basicsHomePackages = homePackages;
+    notifyListeners();
+  }
+
   List<AppModel> get visibleApps {
     final category = selectedAppCategory;
     final apps = category == 'Recommended'
@@ -1022,6 +1094,7 @@ class AppProvider with ChangeNotifier {
           if (!app.isSystemApp) app.packageName,
       };
       notifyListeners();
+      unawaited(_checkBasics(target, generation));
     } catch (error) {
       if (!current()) return;
       _clearInstalledApps();
@@ -1569,23 +1642,6 @@ class AppProvider with ChangeNotifier {
       'info',
     );
     return work;
-  }
-
-  List<AppModel> get missingRecommendedApps => recommendedApps
-      .where((app) => installedAppFor(app) == null && !isCatalogAppPending(app))
-      .toList();
-
-  Future<void> installRecommendedApps(
-    Future<bool> Function(String appName) onConfirmReinstall,
-  ) async {
-    await Future.wait([
-      for (final app in missingRecommendedApps)
-        queueCatalogAction(
-          app,
-          uninstall: false,
-          onConfirmReinstall: onConfirmReinstall,
-        ),
-    ]);
   }
 
   /// Direct batches (MCP) remain exclusive and report the installed count.

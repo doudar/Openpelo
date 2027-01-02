@@ -149,7 +149,9 @@ void main() {
         find.byTooltip('Open Guided Peloton Setup').hitTestable(),
         findsOneWidget,
       );
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Guided Setup'));
+      // Only one button spells it out, whatever the width.
+      expect(find.text('Guided Setup'), findsOneWidget);
+      await tester.tap(find.text('Guided Setup'));
       await tester.pumpAndSettle();
       expect(
         find.text('Step 1: Enable USB Debugging on Your Peloton'),

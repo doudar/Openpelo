@@ -100,8 +100,8 @@ Choose **Connected device** to manage another device from the host phone.
    if needed. If several devices are connected, choose your tablet under
    **Target device**. Follow connection progress in **ADB activity**.
 
-Choose **Guided Setup** on the home screen (or top bar) for the step-by-step
-visual setup wizard. Menu locations
+Choose **Guided Setup** in the top bar, or under **Connected device** in a
+narrow window, for the step-by-step visual setup wizard. Menu locations
 depend on the model and firmware. If debugging is missing or no prompt appears,
 open **USB Help** on a computer and note the tablet model and OS build before
 troubleshooting. A firmware reset is not a routine connection step.
@@ -221,8 +221,10 @@ OpenPelo itself in **This device** mode have no uninstall button.
 **Recommended** opens by default and includes Bike Studio, SmartSpin2k, Grupetto,
 AfferFree, Google Text-to-Speech, OpenPelo, Aurora Store, Firefox,
 Material Files, and Moonlight when compatible and available.
-**Install all recommended** becomes **Install remaining** when some are already
-installed or queued. It skips those apps. OpenPelo recommends the preferred
+On a Peloton, **Install the basics** installs what **Guided Setup** would select
+and skips apps you already have. In **This device** mode it leaves the launcher
+to you. Peloton tablets have limited memory and storage, so add only
+the others you will use. OpenPelo recommends the preferred
 compatible build of each app or an available legacy build.
 Other categories are Fitness, Launchers, App stores,
 Browsers, Files, Media & streaming, and Accessibility.

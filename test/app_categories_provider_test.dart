@@ -1,23 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openpelo/models/apk_metadata.dart';
-import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/models/device_model.dart';
 import 'package:openpelo/providers/app_provider.dart';
 import 'package:openpelo/services/catalog_service.dart';
 import 'package:openpelo/services/config_service.dart';
-
-class BatchProvider extends AppProvider {
-  List<AppModel> installedBatch = [];
-  @override
-  Future<void> queueCatalogAction(
-    AppModel app, {
-    required bool uninstall,
-    required Future<bool> Function(String) onConfirmReinstall,
-  }) async {
-    expect(uninstall, isFalse);
-    installedBatch.add(app);
-  }
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -26,7 +12,7 @@ void main() {
     'bundled catalog has categories and the requested recommended families',
     () async {
       final apps = await ConfigService().loadApps();
-      final provider = BatchProvider();
+      final provider = AppProvider();
       addTearDown(provider.dispose);
       provider.availableApps = apps;
       expect(apps.values.every((app) => app.category != 'Other'), isTrue);
@@ -47,15 +33,6 @@ void main() {
       expect(
         provider.visibleApps.every((app) => app.category == 'App stores'),
         isTrue,
-      );
-      await provider.installRecommendedApps((_) async => false);
-      expect(
-        provider.installedBatch.map((app) => app.name),
-        provider.recommendedApps.map((app) => app.name),
-      );
-      expect(
-        provider.installedBatch.any((app) => app.name == 'FDroid'),
-        isFalse,
       );
     },
   );
@@ -89,7 +66,7 @@ void main() {
   });
 
   test(
-    'only compatible Bike Studio builds enter the recommended launcher batch',
+    'only compatible Bike Studio builds are the recommended launcher',
     () async {
       final apps = await ConfigService().loadApps();
       const minimumSdk = {
@@ -107,7 +84,7 @@ void main() {
         },
         const {'Grupetto': 'Unavailable'},
       );
-      final provider = BatchProvider();
+      final provider = AppProvider();
       addTearDown(provider.dispose);
       DeviceModel device(int api) => DeviceModel(
         serial: 'demo',
@@ -119,12 +96,8 @@ void main() {
       provider.availableApps = catalog.forDevice(device(21));
       expect(provider.availableApps.keys, ['Lawnchair Launcher Gen 1']);
       expect(provider.recommendedApps, isEmpty);
-      await provider.installRecommendedApps((_) async => false);
-      expect(provider.installedBatch, isEmpty);
       provider.availableApps = catalog.forDevice(device(24));
       expect(provider.recommendedApps.single.name, 'Bike Studio');
-      await provider.installRecommendedApps((_) async => false);
-      expect(provider.installedBatch.single.name, 'Bike Studio');
       provider.setAppCategory('Launchers');
       provider.availableApps = catalog.forDevice(device(30));
       expect(
