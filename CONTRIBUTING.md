@@ -111,6 +111,12 @@ Applications are defined in `apps_config.json`:
 - `sha256` pins an immutable APK and takes precedence over the digest of a
   GitHub release asset. The resolver caches the selected asset URL and digest
   together. A malformed published digest fails the lookup when no pin exists.
+- `needs` finishes the label "Needs ...", such as `a computer too` for an app
+  that streams from one. Leave it out when the app runs on the tablet alone.
+  Fitness and streaming apps without it say "No computer needed".
+- `works_on` lists the equipment an app works on, such as `["Bike+", "original
+  Bike"]`. Put equipment it is meant for, but nobody has confirmed, in
+  `unconfirmed_on`. Go by the app maker's own notes or a real test.
 - `variant_group` keeps only the first compatible, verified entry in each
   group, in catalog order. Use it for interchangeable builds such as Firefox
   ARM64, ARM32 and ESR. A shared package ID alone does not group apps.

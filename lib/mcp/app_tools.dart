@@ -21,6 +21,10 @@ extension _AppTools on OpenPeloTools {
                 'name': item.name,
                 'description': item.description,
                 'category': item.category,
+                'needs': ?item.needs,
+                if (item.worksOn.isNotEmpty) 'works_on': item.worksOn,
+                if (item.unconfirmedOn.isNotEmpty)
+                  'unconfirmed_on': item.unconfirmedOn,
                 'recommended': recommended.contains(item),
                 'package': item.packageId,
                 'metadata': item.metadata?.toJson(),

@@ -178,6 +178,8 @@ void main() {
       );
       expect(find.text('0 apps selected'), findsOneWidget);
       expect(find.text('Skip to Quick Setup'), findsOneWidget);
+      // SmartSpin2k and Grupetto.
+      expect(find.text('No computer needed'), findsNWidgets(2));
 
       // The unavailable launcher recommendation is still explained inline.
       await tester.ensureVisible(

@@ -8,6 +8,7 @@ import '../../models/installed_app_model.dart';
 import '../../providers/app_provider.dart';
 import '../../services/app_categories.dart';
 import '../../theme/app_theme.dart';
+import '../app_fit_labels.dart';
 import 'wizard_device_notice.dart';
 
 /// Holds reload-safe Step 3 selection and cached catalog state for a single
@@ -1130,6 +1131,7 @@ class _WizardAppSelectionRow extends StatelessWidget {
                         ),
                       ),
                     ],
+                    AppFitLabels(app: app),
                   ],
                 ),
               ),

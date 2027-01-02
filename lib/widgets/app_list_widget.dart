@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/app_model.dart';
 import '../providers/app_provider.dart';
+import 'app_fit_labels.dart';
 
 class AppListWidget extends StatefulWidget {
   final Future<bool> Function(String) onConfirmReinstall;
@@ -444,6 +445,7 @@ class _CatalogRow extends StatelessWidget {
               ),
               if (app.description.isNotEmpty)
                 Text(app.description, style: detailStyle),
+              AppFitLabels(app: app),
               const SizedBox(height: 3),
               Wrap(
                 spacing: 12,

@@ -25,6 +25,15 @@ class AppModel {
   /// Configuration APKs keyed by the split name in their Android manifest.
   final Map<String, CatalogDownload> splits;
   final String category;
+
+  /// What else the rider must have, such as "a computer too".
+  final String? needs;
+
+  /// Equipment the app's maker or a tester says it works on.
+  final List<String> worksOn;
+
+  /// Equipment the app is meant for, but nobody has confirmed yet.
+  final List<String> unconfirmedOn;
   final String? variantGroup;
   final String? recommendationId;
   final int recommendationPriority;
@@ -32,6 +41,28 @@ class AppModel {
   final String? resolvedDownloadUrl;
 
   String? get androidPackage => packageId ?? metadata?.packageId;
+
+  /// Riding and streaming apps are the ones people expect to run on the tablet
+  /// and then find they need a computer for, so only those say it either way.
+  String? get needsLabel {
+    if (needs != null) return 'Needs $needs';
+    return category == 'Fitness' || category == 'Media & streaming'
+        ? 'No computer needed'
+        : null;
+  }
+
+  String? get worksOnLabel {
+    final parts = [
+      if (worksOn.isNotEmpty) 'Works on ${_joined(worksOn, 'and')}',
+      if (unconfirmedOn.isNotEmpty)
+        'Not confirmed on ${_joined(unconfirmedOn, 'or')}',
+    ];
+    return parts.isEmpty ? null : parts.join('. ');
+  }
+
+  static String _joined(List<String> items, String word) => items.length < 2
+      ? items.join()
+      : '${items.sublist(0, items.length - 1).join(', ')} $word ${items.last}';
 
   /// Variants of the same Android package share one installation and queue slot.
   String get catalogKey => androidPackage ?? name;
@@ -61,6 +92,9 @@ class AppModel {
     this.sha256,
     this.splits = const {},
     this.category = 'Other',
+    this.needs,
+    this.worksOn = const [],
+    this.unconfirmedOn = const [],
     this.variantGroup,
     this.recommendationId,
     this.recommendationPriority = 0,
@@ -132,6 +166,9 @@ class AppModel {
     sha256: sha256 ?? releaseSha256,
     splits: splits,
     category: category,
+    needs: needs,
+    worksOn: worksOn,
+    unconfirmedOn: unconfirmedOn,
     variantGroup: variantGroup,
     recommendationId: recommendationId,
     recommendationPriority: recommendationPriority,
@@ -157,6 +194,11 @@ class AppModel {
         ),
       ),
       category: json['category'] as String? ?? 'Other',
+      needs: json['needs'] as String?,
+      worksOn: List.unmodifiable(json['works_on'] as List? ?? const []),
+      unconfirmedOn: List.unmodifiable(
+        json['unconfirmed_on'] as List? ?? const [],
+      ),
       variantGroup: json['variant_group'] as String?,
       recommendationId: json['recommendation_id'] as String?,
       recommendationPriority: json['recommendation_priority'] as int? ?? 0,

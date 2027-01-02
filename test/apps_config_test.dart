@@ -28,6 +28,48 @@ void main() {
     }
   });
 
+  test('riding and streaming apps say what they need and where they work', () {
+    AppModel app(String name) => AppModel.fromJson(name, catalog[name]);
+    for (final entry in catalog.entries) {
+      final item = AppModel.fromJson(entry.key, entry.value);
+      if (item.category == 'Fitness' && item.name != 'QZ Standard Nightly') {
+        expect(item.worksOn, isNotEmpty, reason: item.name);
+      }
+      // Without "needs", the app would claim that no computer is needed.
+      if (item.needsLabel == 'No computer needed') {
+        expect(
+          item.description,
+          isNot(matches(RegExp(r'\b(computer|PC|server|tuner)\b'))),
+          reason: '${item.name} needs a "needs" label',
+        );
+      }
+    }
+    for (final name in [
+      'Moonlight Streaming',
+      'Moonlight Streaming (legacy)',
+      'Steam Link',
+    ]) {
+      expect(app(name).needsLabel, 'Needs a computer too', reason: name);
+    }
+    expect(app('Jellyfin').needsLabel, 'Needs a Jellyfin server');
+    expect(app('Grupetto').needsLabel, 'No computer needed');
+    expect(
+      app('Grupetto').worksOnLabel,
+      'Works on Bike+, original Bike and Tread',
+    );
+    expect(
+      app('Bike Studio').worksOnLabel,
+      'Works on Bike+. Not confirmed on original Bike',
+    );
+    expect(
+      app('AfferFree').worksOnLabel,
+      'Works on Bike+. Not confirmed on original Bike or Tread',
+    );
+    expect(app('Bike Studio').needsLabel, isNull);
+    expect(app('Firefox').needsLabel, isNull);
+    expect(app('Firefox').worksOnLabel, isNull);
+  });
+
   test('catalog recommendation_id values match recommendedAppIds 1-to-1', () {
     final catalogRecommendationIds = {
       for (final entry in catalog.entries)
