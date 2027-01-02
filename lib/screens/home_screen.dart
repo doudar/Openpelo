@@ -146,7 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           const CoffeeLink(),
           if (!provider.usingLocalDevice)
-            if (width >= 1000 * textScale)
+            if (_topBarNamesGuidedSetup(context))
               Tooltip(
                 message: 'Open Guided Peloton Setup',
                 child: TextButton.icon(
@@ -649,11 +649,13 @@ class _ConnectionActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _ActionGrid(
     children: [
-      OutlinedButton.icon(
-        onPressed: () => _openGuidedSetup(context),
-        icon: const Icon(Icons.auto_fix_high_outlined, size: 17),
-        label: const Text('Guided Setup'),
-      ),
+      // A narrow top bar has room only for the icon, so name it here instead.
+      if (!_topBarNamesGuidedSetup(context))
+        OutlinedButton.icon(
+          onPressed: () => _openGuidedSetup(context),
+          icon: const Icon(Icons.auto_fix_high_outlined, size: 17),
+          label: const Text('Guided Setup'),
+        ),
       Tooltip(
         message: 'Connect a device over Wi-Fi',
         child: OutlinedButton.icon(
@@ -949,6 +951,10 @@ class _SectionHeader extends StatelessWidget {
     );
   }
 }
+
+bool _topBarNamesGuidedSetup(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >=
+    1000 * MediaQuery.textScalerOf(context).scale(14) / 14;
 
 void _openGuidedSetup(BuildContext context) => Navigator.of(
   context,

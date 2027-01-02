@@ -32,7 +32,7 @@ The **Guided Setup Wizard** provides a friendly, visual, low-step onboarding flo
 
 ### Returning to the Wizard Anytime
 - **Home Screen Entry Points:**
-  1. Replace the existing text-only `Setup guide` button in `_DeviceRail` (`lib/screens/home_screen.dart`) with **`Guided Setup`**, opening the full-screen wizard.
+  1. Replace the existing text-only `Setup guide` button in `_DeviceRail` (`lib/screens/home_screen.dart`) with **`Guided Setup`**, opening the full-screen wizard. Show it only when the top bar is too narrow to spell out `Guided Setup`.
   2. Add a **`Guided Setup`** action button in the `HomeScreen` `AppBar` (alongside `Tools`) so it remains one click away regardless of scroll position.
 - **Smart Re-Entry Routing:**
   - Opening the wizard manually from `HomeScreen` skips the first-launch Welcome Choice splash.
@@ -170,7 +170,7 @@ Once installation completes (or immediately if 0 installs were queued), presents
 ## 5. Acceptance Criteria Checklist
 
 - [ ] First launch on Desktop / Android Host mode displays the full-screen Welcome Choice (`Start Guided Peloton Setup` vs `Manage Bike Myself`); Android `This device` mode skips auto-launch.
-- [ ] Subsequent launches open directly to `HomeScreen`, with `Guided Setup` accessible anytime from both the `AppBar` and `_DeviceRail` (replacing the old text-only `Setup guide` popup).
+- [ ] Subsequent launches open directly to `HomeScreen`, with `Guided Setup` accessible anytime from the `AppBar`, or from `_DeviceRail` when the top bar shows only its icon (replacing the old text-only `Setup guide` popup).
 - [ ] Re-opening `Guided Setup` when a device is already connected jumps directly to Step 3 (`Choose Your Apps`) while allowing navigation back to Steps 1–2 via the top stepper.
 - [ ] Steps 1 & 2 display bundled WebP diagrams, Peloton screenshots, and looping UI clips, plus live 3-stage `UsbDiagnosticsService` connection checks, Wi-Fi ADB fallback, and a troubleshooting drawer.
 - [ ] `apps_config.json` and `lib/services/app_categories.dart` share one recommendation list (`bike-studio`, `smartspin2k`, `grupetto`, `afferfree`, `google-tts`, `openpelo`, `aurora-store`, `firefox`, `material-files`, `moonlight`). Both Lawnchair builds remain optional under *"Show all Launchers apps"* when compatible.

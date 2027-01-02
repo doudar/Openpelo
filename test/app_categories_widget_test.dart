@@ -93,7 +93,9 @@ void main() {
     tester,
   ) async {
     final provider = await render(tester, width: 360);
-    await tester.tap(find.text('Install remaining (1)'));
+    // Not a Peloton, so there are no basics to offer.
+    expect(find.textContaining('Install the basics'), findsNothing);
+    await tester.tap(find.text('Install'));
     await tester.pumpAndSettle();
     expect(provider.actions, [('files', false)]);
     await tester.tap(find.text('Recommended'));

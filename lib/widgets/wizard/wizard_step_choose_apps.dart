@@ -115,37 +115,6 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
     };
   }
 
-  bool _computeHasCustomLauncher(
-    WizardDeviceSelectionState state,
-    Set<String> catalogLauncherPkgs,
-  ) {
-    // 1. Check actual HOME activities returned by getInstalledLaunchers().
-    for (final launcher in state.detectedLaunchers) {
-      final pkg = launcher['package'] ?? '';
-      if (isCustomThirdPartyLauncher(
-        pkg,
-        catalogLauncherPackages: catalogLauncherPkgs,
-        nonSystemPackages: state.cachedNonSystemPackages,
-      )) {
-        return true;
-      }
-    }
-    // 2. Fallback: check installed packages strictly against known launcher packages
-    // (never pass nonSystemPackages here, since nonSystemPackages includes non-launchers like Grupetto).
-    for (final pkg in {
-      ...state.cachedInstalledApps.keys,
-      ...state.cachedNonSystemPackages,
-    }) {
-      if (isCustomThirdPartyLauncher(
-        pkg,
-        catalogLauncherPackages: catalogLauncherPkgs,
-      )) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   Future<void> _ensureLauncherCheck(AppProvider provider) async {
     final state = _state;
     if (state.launcherCheckDone || state.launcherCheckInFlight) return;
@@ -212,9 +181,13 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
       final launcherPkgs = _catalogLauncherPackages(
         state.cachedAvailableApps.values,
       );
-      state.hasExistingCustomLauncher = _computeHasCustomLauncher(
-        state,
-        launcherPkgs,
+      state.hasExistingCustomLauncher = hasCustomLauncher(
+        homePackages: {
+          for (final launcher in state.detectedLaunchers) ?launcher['package'],
+        },
+        installedPackages: state.cachedInstalledApps.keys.toSet(),
+        catalogLauncherPackages: launcherPkgs,
+        nonSystemPackages: state.cachedNonSystemPackages,
       );
 
       // Re-match any existing user selections cleanly after a reload.

@@ -1803,6 +1803,8 @@ class AdbService {
     if (RegExp(r'\bRB1V', caseSensitive: false).hasMatch(device.name ?? '')) {
       return true;
     }
+    // OpenPelo running on the tablet has no ADB to ask with.
+    if (device.transport == 'local') return false;
     try {
       // No timeout: on Android, one would close the whole connection.
       final result = await runAdbCommand(
@@ -1814,6 +1816,33 @@ class AdbService {
           result.stdout.toString().trim().toLowerCase() == 'v1';
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Packages that can open when the rider presses Home, or none if the tablet
+  /// can't say. This runs without being asked, so it stays out of the log.
+  Future<Set<String>> homeScreenPackages(String serial) async {
+    if (_usesDartClient) return const {};
+    try {
+      final result = await runAdbCommand(
+        [
+          '-s',
+          serial,
+          'shell',
+          'pm query-activities --components '
+              '-a android.intent.action.MAIN -c android.intent.category.HOME',
+        ],
+        allowFailure: true,
+        logOutput: false,
+      );
+      if (result.exitCode != 0) return const {};
+      return {
+        for (final line in result.stdout.toString().split('\n'))
+          if (_extractComponentFromLine(line.trim()) case final component?)
+            component.split('/').first,
+      };
+    } catch (_) {
+      return const {};
     }
   }
 
