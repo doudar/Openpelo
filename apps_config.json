@@ -35,10 +35,10 @@
       "unconfirmed_on": ["original Bike", "Tread"],
       "recommendation_id": "afferfree",
       "url": "https://api.github.com/repos/doudar/AfferFree/releases/latest",
-      "asset_name": "AfferFree-0.3.0-test-key.apk",
-      "asset_pattern": "AfferFree-{version}-test-key.apk",
+      "asset_name": "AfferFree-0.3.7.apk",
+      "asset_pattern": "AfferFree-{version}.apk",
       "package_id": "org.afferfree",
-      "description": "Experimental service that shares live Peloton Bike, Bike+ and Tread metrics with compatible apps.\nOpen once after installation to enable startup on boot. Updates may require reinstalling because this build uses a temporary signing key."
+      "description": "Experimental service that shares live Peloton Bike, Bike+ and Tread metrics with compatible apps.\nOpen once after installation to enable startup on boot. If you have an older test build, uninstall it once first."
     },
     "OpenRide": {
       "category": "Fitness",

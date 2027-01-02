@@ -23,6 +23,7 @@ class WizardDeviceSelectionState {
 
   bool launcherCheckDone = false;
   bool launcherCheckInFlight = false;
+  bool isOriginalBike = false;
   bool hasExistingCustomLauncher = false;
   List<Map<String, String>> detectedLaunchers = [];
 
@@ -154,6 +155,9 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
 
     state.launcherCheckInFlight = true;
     try {
+      final isOriginalBike = await provider.isOriginalPelotonBike();
+      if (!mounted || !identical(state, _state)) return;
+      state.isOriginalBike = isOriginalBike;
       final launchers = await provider.getInstalledLaunchers();
       if (!mounted || !identical(state, _state)) return;
       state.detectedLaunchers = launchers;
@@ -261,6 +265,9 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
         state.initialPreselectionApplied = true;
         if (!state.userModifiedSelections &&
             provider.catalogDevice?.isPeloton == true) {
+          final starterIds = wizardStarterAppIds(
+            isOriginalBike: state.isOriginalBike,
+          );
           for (final spec in wizardCategorySpecs) {
             final (:recommended, additional: _) = wizardCategoryApps(
               state.cachedAvailableApps.values,
@@ -286,6 +293,7 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
               }
             } else {
               for (final app in recommended) {
+                if (!starterIds.contains(app.recommendationId)) continue;
                 final installed = state.cachedInstalledApps[app.catalogKey];
                 if (app.installAction(installed) ==
                     CatalogInstallAction.install) {
@@ -470,7 +478,14 @@ class _WizardStepChooseAppsState extends State<WizardStepChooseApps> {
                             const SizedBox(height: 4),
                             Text(
                               target.isPeloton
-                                  ? 'Recommended essentials not yet on ${target.name ?? target.serial} are pre-selected. Unchecking never uninstalls existing apps.'
+                                  ? selectedApps.any(
+                                          (app) => wizardStarterAppIds(
+                                            isOriginalBike:
+                                                _state.isOriginalBike,
+                                          ).contains(app.recommendationId),
+                                        )
+                                        ? 'The basics are selected. Your Peloton has limited space, so add only what you will use. Unchecking never uninstalls existing apps.'
+                                        : 'Your Peloton has limited space, so add only what you will use. Unchecking never uninstalls existing apps.'
                                   : 'Nothing is pre-selected for ${target.name ?? target.serial}. Unchecking never uninstalls existing apps.',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: colorScheme.onSurfaceVariant,

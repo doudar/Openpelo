@@ -1012,11 +1012,12 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
           p.startsWith('app.lawnchair') ||
           p.startsWith('ch.deletescape.lawnchair'),
     );
-    final hasGrupettoOrSs2k =
+    final hasGrupetto =
         installedRecIds.contains('grupetto') ||
+        pkgs.contains('com.spop.poverlay');
+    final hasSs2k =
         installedRecIds.contains('smartspin2k') ||
-        pkgs.contains('com.spop.poverlay') ||
-        pkgs.any((p) => p.contains('ss2k'));
+        pkgs.contains('com.smartspin2k.app');
     final hasGoogleTts =
         installedRecIds.contains('google-tts') ||
         pkgs.contains('com.google.android.tts');
@@ -1034,7 +1035,17 @@ class _WizardStepInstallFinishState extends State<WizardStepInstallFinish> {
           'Lawnchair Landscape Rotation',
           'Open Lawnchair Settings → Behavior and enable screen rotation so your home screen displays in landscape.',
         ),
-      if (hasGrupettoOrSs2k)
+      if (hasGrupetto && !hasSs2k)
+        (
+          'Grupetto',
+          'Open Grupetto from your home screen, or from Device Settings → Apps → Grupetto. Tap Show metrics to see your ride numbers.',
+        ),
+      if (hasSs2k && !hasGrupetto)
+        (
+          'SmartSpin2k',
+          'To use your Peloton’s power and cadence, go back to Choose Apps and add Grupetto. It sends them to SmartSpin2k.',
+        ),
+      if (hasSs2k && hasGrupetto)
         (
           'Grupetto & SmartSpin2k Pairing',
           'Open Grupetto (Device Settings → Apps → Grupetto or from your new launcher) and enable Bluetooth FTMS (BLE TX); in the SmartSpin2k Companion app go to Settings → Bluetooth → Saved Power Meter to scan and save Grupetto FTMS, then pair SmartSpin2k in Zwift.',

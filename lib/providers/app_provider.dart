@@ -2967,6 +2967,17 @@ class AppProvider with ChangeNotifier {
     return results;
   }
 
+  Future<bool> isOriginalPelotonBike() async {
+    final device = selectedDevice;
+    if (device == null || !device.isPeloton) return false;
+    _setBusy(true);
+    try {
+      return await _adbService.isOriginalPelotonBike(device);
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   /// Get installed launchers on the selected device.
   Future<List<Map<String, String>>> getInstalledLaunchers() async {
     if (selectedDevice == null) return [];
