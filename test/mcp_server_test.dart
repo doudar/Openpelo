@@ -329,7 +329,7 @@ void main() {
         name: 'Stream',
         description: '',
         url: '',
-        needs: 'a computer too',
+        needs: 'a media server',
         worksOn: ['Bike+'],
         unconfirmedOn: ['Tread'],
       ),
@@ -337,7 +337,7 @@ void main() {
     await start();
     final result = (await call('catalog', {'serial': 'a'})).structuredContent!;
     final item = (result['apps'] as List).single as Map;
-    expect(item['needs'], 'a computer too');
+    expect(item['needs'], 'a media server');
     expect(item['works_on'], ['Bike+']);
     expect(item['unconfirmed_on'], ['Tread']);
   });

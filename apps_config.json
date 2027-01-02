@@ -253,7 +253,6 @@
     },
     "Moonlight Streaming": {
       "category": "Media & streaming",
-      "needs": "a computer too",
       "recommendation_id": "moonlight",
       "variant_group": "moonlight",
       "url": "https://github.com/moonlight-stream/moonlight-android/releases/download/v12.2/app-nonRoot-release.apk",
@@ -264,7 +263,6 @@
     },
     "Moonlight Streaming (legacy)": {
       "category": "Media & streaming",
-      "needs": "a computer too",
       "recommendation_id": "moonlight",
       "variant_group": "moonlight",
       "url": "https://github.com/moonlight-stream/moonlight-android/releases/download/v12.1/app-nonRoot-release.apk",
@@ -522,7 +520,6 @@
     },
     "Steam Link": {
       "category": "Media & streaming",
-      "needs": "a computer too",
       "url": "https://media.steampowered.com/steamlink/android/latest/steamlink-android.apk",
       "asset_name": "steamlink-android.apk",
       "description": "Stream Steam games from your PC to the Peloton over your local network\nRequires Steam on your PC\nAdd training programs to your library using 'add non steam game option'"

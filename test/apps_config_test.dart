@@ -35,24 +35,9 @@ void main() {
       if (item.category == 'Fitness' && item.name != 'QZ Standard Nightly') {
         expect(item.worksOn, isNotEmpty, reason: item.name);
       }
-      // Without "needs", the app would claim that no computer is needed.
-      if (item.needsLabel == 'No computer needed') {
-        expect(
-          item.description,
-          isNot(matches(RegExp(r'\b(computer|PC|server|tuner)\b'))),
-          reason: '${item.name} needs a "needs" label',
-        );
-      }
-    }
-    for (final name in [
-      'Moonlight Streaming',
-      'Moonlight Streaming (legacy)',
-      'Steam Link',
-    ]) {
-      expect(app(name).needsLabel, 'Needs a computer too', reason: name);
     }
     expect(app('Jellyfin').needsLabel, 'Needs a Jellyfin server');
-    expect(app('Grupetto').needsLabel, 'No computer needed');
+    expect(app('Grupetto').needsLabel, isNull);
     expect(
       app('Grupetto').worksOnLabel,
       'Works on Bike+, original Bike and Tread',

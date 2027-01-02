@@ -60,7 +60,7 @@ void main() {
           url: '',
           description: 'Sample description',
           category: id == 'player' ? 'Media' : 'Files',
-          needs: id == 'player' ? 'a computer too' : null,
+          needs: id == 'player' ? 'a media server' : null,
           packageId: 'org.example.$id',
           recommendationId: id == 'files' ? 'material-files' : 'moonlight',
           metadata: ApkMetadata(
@@ -128,7 +128,7 @@ void main() {
     provider.setAppCategory('All apps');
     await tester.pumpAndSettle();
     expect(find.byType(CheckboxListTile), findsNothing);
-    expect(find.text('Needs a computer too'), findsOneWidget);
+    expect(find.text('Needs a media server'), findsOneWidget);
     expect(
       find.textContaining('Installed 1.0 · Available 1.2'),
       findsOneWidget,

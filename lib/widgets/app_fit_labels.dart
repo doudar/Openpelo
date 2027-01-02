@@ -12,13 +12,7 @@ class AppFitLabels extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final labels = [
-      if (app.needsLabel case final text?)
-        (
-          app.needs == null
-              ? Icons.check_circle_outline
-              : Icons.add_circle_outline,
-          text,
-        ),
+      if (app.needsLabel case final text?) (Icons.add_circle_outline, text),
       if (app.worksOnLabel case final text?) (Icons.fitness_center, text),
     ];
     if (labels.isEmpty) return const SizedBox.shrink();

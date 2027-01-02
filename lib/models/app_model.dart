@@ -26,7 +26,7 @@ class AppModel {
   final Map<String, CatalogDownload> splits;
   final String category;
 
-  /// What else the rider must have, such as "a computer too".
+  /// What else the rider must have, such as "a Jellyfin server".
   final String? needs;
 
   /// Equipment the app's maker or a tester says it works on.
@@ -42,14 +42,7 @@ class AppModel {
 
   String? get androidPackage => packageId ?? metadata?.packageId;
 
-  /// Riding and streaming apps are the ones people expect to run on the tablet
-  /// and then find they need a computer for, so only those say it either way.
-  String? get needsLabel {
-    if (needs != null) return 'Needs $needs';
-    return category == 'Fitness' || category == 'Media & streaming'
-        ? 'No computer needed'
-        : null;
-  }
+  String? get needsLabel => needs == null ? null : 'Needs $needs';
 
   String? get worksOnLabel {
     final parts = [
