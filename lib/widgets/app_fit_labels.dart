@@ -13,7 +13,7 @@ class AppFitLabels extends StatelessWidget {
     final theme = Theme.of(context);
     final labels = [
       if (app.needsLabel case final text?) (Icons.add_circle_outline, text),
-      if (app.worksOnLabel case final text?) (Icons.fitness_center, text),
+      if (app.worksOnLabel case final text?) (Icons.pedal_bike, text),
     ];
     if (labels.isEmpty) return const SizedBox.shrink();
     final style = theme.textTheme.bodySmall?.copyWith(
