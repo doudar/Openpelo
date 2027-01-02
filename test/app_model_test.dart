@@ -87,6 +87,9 @@ void main() {
       'category': 'Browsers',
       'recommendation_id': 'firefox',
       'recommendation_priority': 1,
+      'needs': 'a media server',
+      'works_on': ['Bike+', 'original Bike'],
+      'unconfirmed_on': ['Tread'],
     });
     final probed = app.withProbe(
       ApkMetadata(minSdk: 26, nativeAbis: []),
@@ -96,5 +99,10 @@ void main() {
     expect(probed.category, 'Browsers');
     expect(probed.recommendationId, 'firefox');
     expect(probed.recommendationPriority, 1);
+    expect(probed.needsLabel, 'Needs a media server');
+    expect(
+      probed.worksOnLabel,
+      'Works on Bike+ and original Bike. Not confirmed on Tread',
+    );
   });
 }

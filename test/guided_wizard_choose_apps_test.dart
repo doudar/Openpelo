@@ -77,8 +77,10 @@ AppModel _makeApp(
   String? recommendationId,
   int priority = 0,
   int versionCode = 10,
+  String? needs,
 }) => AppModel(
   name: name,
+  needs: needs,
   description: '$name description',
   url: 'https://example.org/$name.apk',
   category: category,
@@ -110,6 +112,7 @@ Map<String, AppModel> _sampleCatalog() => {
     'SmartSpin2k',
     category: 'Fitness',
     packageId: 'com.smartspin2k.app',
+    needs: 'a SmartSpin2k',
     recommendationId: 'smartspin2k',
   ),
   'Grupetto': _makeApp(
@@ -195,6 +198,7 @@ void main() {
       expect(find.text('0 apps selected'), findsOneWidget);
       expect(find.textContaining('The basics are selected'), findsNothing);
       expect(find.text('Skip to Quick Setup'), findsOneWidget);
+      expect(find.text('Needs a SmartSpin2k'), findsOneWidget);
 
       // The unavailable launcher recommendation is still explained inline.
       await tester.ensureVisible(

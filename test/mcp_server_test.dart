@@ -323,6 +323,25 @@ void main() {
     );
   }
 
+  test('the catalog says what an app needs and where it works', () async {
+    app.availableApps = {
+      'Stream': AppModel(
+        name: 'Stream',
+        description: '',
+        url: '',
+        needs: 'a media server',
+        worksOn: ['Bike+'],
+        unconfirmedOn: ['Tread'],
+      ),
+    };
+    await start();
+    final result = (await call('catalog', {'serial': 'a'})).structuredContent!;
+    final item = (result['apps'] as List).single as Map;
+    expect(item['needs'], 'a media server');
+    expect(item['works_on'], ['Bike+']);
+    expect(item['unconfirmed_on'], ['Tread']);
+  });
+
   test('read-only clients cannot view the tablet screen', () async {
     await start();
     approve = (_, _) async => true;

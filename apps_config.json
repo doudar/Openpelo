@@ -2,6 +2,8 @@
   "apps": {
     "SmartSpin2k": {
       "category": "Fitness",
+      "needs": "a SmartSpin2k, or a Bluetooth smart trainer (FTMS) for workouts only",
+      "works_on": ["Bike+", "original Bike", "other spin bikes"],
       "recommendation_id": "smartspin2k",
       "url": "https://api.github.com/repos/doudar/SS2kConfigApp/releases/latest",
       "asset_name": "SS2kConfigApp.apk",
@@ -10,6 +12,7 @@
     },
     "Grupetto": {
       "category": "Fitness",
+      "works_on": ["Bike+", "original Bike", "Tread"],
       "recommendation_id": "grupetto",
       "url": "https://api.github.com/repos/doudar/grupetto/releases/latest",
       "asset_name": "grupetto.apk",
@@ -19,13 +22,17 @@
     },
     "Gregario": {
       "category": "Fitness",
+      "needs": "Grupetto or a SmartSpin2k",
+      "works_on": ["Bike+", "original Bike", "other bikes with a SmartSpin2k"],
       "url": "https://api.github.com/repos/madooroy/Gregario/releases/latest",
       "asset_name": "Gregario.apk",
       "package_id": "com.madooroy.gregario",
-      "description": "Structured intervals.icu workouts in a floating panel on a Peloton Bike+ or any bike with a SmartSpin2k. ERG targets, knob override, .fit upload.\nNeeds Grupetto on a Peloton, or a SmartSpin2k on other bikes."
+      "description": "Structured intervals.icu workouts in a floating panel on a Peloton Bike, Bike+ or any bike with a SmartSpin2k. ERG targets, knob override, .fit upload.\nNeeds Grupetto on a Peloton, or a SmartSpin2k on other bikes. On the original Bike, you follow targets with the knob unless you have a SmartSpin2k."
     },
     "AfferFree": {
       "category": "Fitness",
+      "works_on": ["Bike+"],
+      "unconfirmed_on": ["original Bike", "Tread"],
       "recommendation_id": "afferfree",
       "url": "https://api.github.com/repos/doudar/AfferFree/releases/latest",
       "asset_name": "AfferFree-0.3.7.apk",
@@ -35,6 +42,7 @@
     },
     "OpenRide": {
       "category": "Fitness",
+      "works_on": ["Bike+", "original Bike with the Gen 2 screen"],
       "url": "https://api.github.com/repos/digitalducktape/OpenRide/releases/latest",
       "asset_name": "openride-real-4.apk",
       "asset_pattern": "openride-real-*.apk",
@@ -50,6 +58,8 @@
     },
     "QZ NordicTrack Treadmill Nightly": {
       "category": "Fitness",
+      "needs": "iFIT signed in and running",
+      "works_on": ["newer NordicTrack and iFIT treadmills with the iFIT 3D screen"],
       "url": "https://github.com/cagnulein/qdomyos-zwift/releases/latest/download/android-debug-nordictrack-treadmill.apk",
       "asset_name": "android-debug-nordictrack-treadmill.apk",
       "package_id": "org.cagnulen.qdomyoszwift",
@@ -57,6 +67,8 @@
     },
     "QZ NordicTrack Bike Nightly": {
       "category": "Fitness",
+      "needs": "iFIT signed in and running",
+      "works_on": ["newer NordicTrack and iFIT bikes with the iFIT 3D screen"],
       "url": "https://github.com/cagnulein/qdomyos-zwift/releases/latest/download/android-debug-nordictrack-bike.apk",
       "asset_name": "android-debug-nordictrack-bike.apk",
       "package_id": "org.cagnulen.qdomyoszwift",
@@ -64,6 +76,8 @@
     },
     "QZ NordicTrack Rower Nightly": {
       "category": "Fitness",
+      "needs": "iFIT signed in and running",
+      "works_on": ["newer NordicTrack and iFIT rowers with the iFIT 3D screen"],
       "url": "https://github.com/cagnulein/qdomyos-zwift/releases/latest/download/android-debug-nordictrack-rower.apk",
       "asset_name": "android-debug-nordictrack-rower.apk",
       "package_id": "org.cagnulen.qdomyoszwift",
@@ -71,6 +85,8 @@
     },
     "QZ FitPro Treadmill Nightly": {
       "category": "Fitness",
+      "needs": "iFIT fully stopped",
+      "works_on": ["NordicTrack and iFIT treadmills"],
       "url": "https://github.com/cagnulein/qdomyos-zwift/releases/latest/download/android-debug-fitpro-treadmill.apk",
       "asset_name": "android-debug-fitpro-treadmill.apk",
       "package_id": "org.cagnulen.qdomyoszwift",
@@ -78,6 +94,8 @@
     },
     "QZ FitPro Bike Nightly": {
       "category": "Fitness",
+      "needs": "iFIT fully stopped",
+      "works_on": ["NordicTrack and iFIT bikes"],
       "url": "https://github.com/cagnulein/qdomyos-zwift/releases/latest/download/android-debug-fitpro-bike.apk",
       "asset_name": "android-debug-fitpro-bike.apk",
       "package_id": "org.cagnulen.qdomyoszwift",
@@ -85,6 +103,8 @@
     },
     "QZ FitPro Elliptical Nightly": {
       "category": "Fitness",
+      "needs": "iFIT fully stopped",
+      "works_on": ["NordicTrack and iFIT ellipticals"],
       "url": "https://github.com/cagnulein/qdomyos-zwift/releases/latest/download/android-debug-fitpro-elliptical.apk",
       "asset_name": "android-debug-fitpro-elliptical.apk",
       "package_id": "org.cagnulen.qdomyoszwift",
@@ -92,6 +112,8 @@
     },
     "QZ FitPro Rower Nightly": {
       "category": "Fitness",
+      "needs": "iFIT fully stopped",
+      "works_on": ["NordicTrack and iFIT rowers"],
       "url": "https://github.com/cagnulein/qdomyos-zwift/releases/latest/download/android-debug-fitpro-rower.apk",
       "asset_name": "android-debug-fitpro-rower.apk",
       "package_id": "org.cagnulen.qdomyoszwift",
@@ -99,6 +121,7 @@
     },
     "QZ Peloton Bike Nightly": {
       "category": "Fitness",
+      "works_on": ["original Bike"],
       "url": "https://github.com/cagnulein/qdomyos-zwift/releases/latest/download/android-debug-peloton-bike.apk",
       "asset_name": "android-debug-peloton-bike.apk",
       "package_id": "org.cagnulen.qdomyoszwift",
@@ -106,6 +129,7 @@
     },
     "QZ Peloton Bike+ Nightly": {
       "category": "Fitness",
+      "works_on": ["Bike+"],
       "url": "https://github.com/cagnulein/qdomyos-zwift/releases/latest/download/android-debug-peloton-bike-plus.apk",
       "asset_name": "android-debug-peloton-bike-plus.apk",
       "package_id": "org.cagnulen.qdomyoszwift",
@@ -144,6 +168,7 @@
     },
     "Bike Studio": {
       "category": "Launchers",
+      "works_on": ["Bike+", "original Bike with the Gen 2 screen"],
       "recommendation_id": "bike-studio",
       "url": "https://api.github.com/repos/jimbasilio/bike-studio/releases/latest",
       "asset_name": "bike-studio-v0.9.7.apk",
@@ -381,6 +406,7 @@
     },
     "Plex": {
       "category": "Media & streaming",
+      "needs": "Plex Pass, and a Plex server for your own media",
       "url": "https://downloads.plex.tv/Kepler/kepler-arm64-v8a-googlePlay-10.26.0.2578-6cc7ea1a.apk",
       "asset_name": "kepler-arm64-v8a-googlePlay-10.26.0.2578-6cc7ea1a.apk",
       "package_id": "com.plexapp.android",
@@ -389,6 +415,7 @@
     },
     "HDHomeRun": {
       "category": "Media & streaming",
+      "needs": "an HDHomeRun tuner",
       "url": "https://download.silicondust.com/hdhomerun/hdhomerun_view_android.apk",
       "asset_name": "hdhomerun_view_android.apk",
       "package_id": "com.silicondust.view",
@@ -396,6 +423,7 @@
     },
     "Jellyfin": {
       "category": "Media & streaming",
+      "needs": "a Jellyfin server",
       "url": "https://api.github.com/repos/jellyfin/jellyfin-android/releases/latest",
       "asset_name": "jellyfin-android-v2.7.3-libre-release.apk",
       "asset_pattern": "jellyfin-android-v*-libre-release.apk",
@@ -420,6 +448,7 @@
     },
     "Emby": {
       "category": "Media & streaming",
+      "needs": "an Emby server",
       "url": "https://github.com/MediaBrowser/Emby.Releases/raw/master/android/emby-android-google-arm64-v8a-release.apk",
       "asset_name": "emby-android-google-arm64-v8a-release.apk",
       "description": "Emby Client; must have access to you own Emby Server.  https://emby.media/about.html"
