@@ -163,32 +163,50 @@ class AppProvider with ChangeNotifier {
   bool _basicsOriginalBike = false;
   Set<String> _basicsHomePackages = const {};
 
+  bool get _basicsChecked =>
+      catalogDevice?.isPeloton == true &&
+      hasInstalledAppInfo &&
+      _basicsTarget == catalogDevice;
+
+  bool get _hasCustomLauncher => categories.hasCustomLauncher(
+    homePackages: _basicsHomePackages,
+    installedPackages: _installedApps!.keys.toSet(),
+    catalogLauncherPackages: {
+      ...categories.defaultCatalogLauncherPackages,
+      for (final app in availableApps.values)
+        if (app.category == 'Launchers') ?app.androidPackage,
+    },
+    nonSystemPackages: nonSystemPackages,
+  );
+
+  /// Whether this Peloton is known to have everything in the basics. An empty
+  /// [missingBasicApps] isn't enough: a check may have failed, an app may be
+  /// unavailable, or an install may still be running.
+  bool get hasBasicApps {
+    if (!_basicsChecked || _basicsHomePackages.isEmpty) return false;
+    final byId = {for (final app in recommendedApps) app.recommendationId: app};
+    return categories
+        .wizardStarterAppIds(isOriginalBike: _basicsOriginalBike)
+        .every((id) {
+          final app = byId[id];
+          if (app != null && isCatalogAppPending(app)) return false;
+          if (id == categories.bikeStudioRecommendationId &&
+              _hasCustomLauncher) {
+            return true;
+          }
+          return app != null && installedAppFor(app) != null;
+        });
+  }
+
   /// What Guided Setup would pick that this Peloton doesn't have yet.
   List<AppModel> get missingBasicApps {
-    final device = catalogDevice;
-    if (device == null ||
-        !device.isPeloton ||
-        !hasInstalledAppInfo ||
-        _basicsTarget != device) {
-      return const [];
-    }
+    if (!_basicsChecked) return const [];
     final ids = categories.wizardStarterAppIds(
       isOriginalBike: _basicsOriginalBike,
     );
     // Every tablet has a Home app, so an empty list means the check failed and
     // a launcher the rider chose could have been missed.
-    final keepLauncher =
-        _basicsHomePackages.isEmpty ||
-        categories.hasCustomLauncher(
-          homePackages: _basicsHomePackages,
-          installedPackages: _installedApps!.keys.toSet(),
-          catalogLauncherPackages: {
-            ...categories.defaultCatalogLauncherPackages,
-            for (final app in availableApps.values)
-              if (app.category == 'Launchers') ?app.androidPackage,
-          },
-          nonSystemPackages: nonSystemPackages,
-        );
+    final keepLauncher = _basicsHomePackages.isEmpty || _hasCustomLauncher;
     return [
       for (final app in recommendedApps)
         if (ids.contains(app.recommendationId) &&

@@ -70,6 +70,10 @@ class _QuietAdb extends AdbService {
 class _Provider extends AppProvider {
   _Provider(_Adb adb) : super(adbService: adb);
   final queued = <String>[];
+  final pending = <AppModel>{};
+
+  @override
+  bool isCatalogAppPending(AppModel app) => pending.contains(app);
 
   @override
   Future<void> queueCatalogAction(
@@ -129,8 +133,49 @@ void main() {
   test('installed apps are skipped', () async {
     adb.packages = ['com.spop.poverlay'];
     expect(await basics(), ['Bike Studio']);
+    expect(provider.hasBasicApps, isFalse);
     adb.packages = ['com.spop.poverlay', 'io.github.jimbasilio.bikestudio'];
     expect(await basics(), isEmpty);
+    expect(provider.hasBasicApps, isTrue);
+  });
+
+  test('the original Bike needs its extra apps too', () async {
+    adb.originalBike = true;
+    adb.packages = ['com.spop.poverlay', 'io.github.jimbasilio.bikestudio'];
+    await basics();
+    expect(provider.hasBasicApps, isFalse);
+  });
+
+  test('another home screen counts as one of the basics', () async {
+    adb.packages = ['com.spop.poverlay', 'com.example.home'];
+    adb.launchers = {_stockHome, 'com.example.home'};
+    expect(await basics(), isEmpty);
+    expect(provider.hasBasicApps, isTrue);
+  });
+
+  test('having the basics is never a guess', () async {
+    adb.packages = ['com.spop.poverlay'];
+    // The home screen check failed, so nothing is offered or claimed.
+    adb.launchers = {};
+    expect(await basics(), isEmpty);
+    expect(provider.hasBasicApps, isFalse);
+    // An app missing from the catalog isn't one the rider has.
+    adb.packages = ['io.github.jimbasilio.bikestudio'];
+    adb.launchers = {_stockHome};
+    await basics();
+    provider.availableApps = {
+      for (final entry in provider.availableApps.entries)
+        if (entry.value.recommendationId != 'grupetto') entry.key: entry.value,
+    };
+    expect(provider.missingBasicApps, isEmpty);
+    expect(provider.hasBasicApps, isFalse);
+  });
+
+  test('an install still running is not finished', () async {
+    await basics();
+    provider.pending.addAll(provider.missingBasicApps);
+    expect(provider.missingBasicApps, isEmpty);
+    expect(provider.hasBasicApps, isFalse);
   });
 
   test('a home screen the rider chose is kept', () async {
@@ -191,7 +236,7 @@ void main() {
     expect(await basics(manufacturer: 'Google'), isEmpty);
   });
 
-  testWidgets('one tap installs the basics', (tester) async {
+  Future<void> pumpList(WidgetTester tester) async {
     await tester.runAsync(basics);
     await tester.pumpWidget(
       ChangeNotifierProvider<AppProvider>.value(
@@ -208,6 +253,22 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('says so when the basics are installed', (tester) async {
+    adb.packages = ['com.spop.poverlay', 'io.github.jimbasilio.bikestudio'];
+    await pumpList(tester);
+    expect(find.text('You have the basics'), findsOneWidget);
+    expect(find.textContaining('Install the basics'), findsNothing);
+    provider.setAppCategory('Fitness');
+    await tester.pumpAndSettle();
+    expect(find.text('You have the basics'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('one tap installs the basics', (tester) async {
+    await pumpList(tester);
+    expect(find.text('You have the basics'), findsNothing);
     await tester.tap(find.text('Install the basics (2)'));
     await tester.pumpAndSettle();
     expect(provider.queued, ['Bike Studio', 'Grupetto']);

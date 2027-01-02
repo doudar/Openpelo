@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/app_model.dart';
+import '../theme/app_theme.dart';
 import '../providers/app_provider.dart';
 import 'app_fit_labels.dart';
 
@@ -194,6 +195,27 @@ class _AppListWidgetState extends State<AppListWidget> {
                             : null,
                         icon: const Icon(Icons.download_outlined, size: 18),
                         label: Text('Install the basics (${basics.length})'),
+                      ),
+                    )
+                  else if (provider.selectedAppCategory == 'Recommended' &&
+                      provider.appStatusFilter != AppStatusFilter.installed &&
+                      provider.hasBasicApps)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.check_circle,
+                            size: 18,
+                            color: AppColors.success,
+                          ),
+                          SizedBox(width: 8),
+                          Flexible(child: Text('You have the basics')),
+                        ],
                       ),
                     ),
                 ],

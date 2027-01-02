@@ -222,8 +222,8 @@ OpenPelo itself in **This device** mode have no uninstall button.
 AfferFree, Google Text-to-Speech, OpenPelo, Aurora Store, Firefox,
 Material Files, and Moonlight when compatible and available.
 On a Peloton, **Install the basics** installs what **Guided Setup** would select
-and skips apps you already have. In **This device** mode it leaves the launcher
-to you. Peloton tablets have limited memory and storage, so add only
+and skips apps you already have. Once nothing is missing, **You have the basics**
+takes its place. In **This device** mode it leaves the launcher to you. Peloton tablets have limited memory and storage, so add only
 the others you will use. OpenPelo recommends the preferred
 compatible build of each app or an available legacy build.
 Other categories are Fitness, Launchers, App stores,
