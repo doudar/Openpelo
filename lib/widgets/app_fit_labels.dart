@@ -8,12 +8,20 @@ class AppFitLabels extends StatelessWidget {
 
   final AppModel app;
 
+  static IconData _equipmentIcon(String text) {
+    final equipment = text.toLowerCase();
+    if (equipment.contains('bike')) return Icons.pedal_bike;
+    if (equipment.contains('tread')) return Icons.directions_run;
+    if (equipment.contains('row')) return Icons.rowing;
+    return Icons.fitness_center;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final labels = [
       if (app.needsLabel case final text?) (Icons.add_circle_outline, text),
-      if (app.worksOnLabel case final text?) (Icons.fitness_center, text),
+      if (app.worksOnLabel case final text?) (_equipmentIcon(text), text),
     ];
     if (labels.isEmpty) return const SizedBox.shrink();
     final style = theme.textTheme.bodySmall?.copyWith(

@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openpelo/models/app_model.dart';
 import 'package:openpelo/theme/app_theme.dart';
+import 'package:openpelo/services/config_service.dart';
 import 'package:openpelo/widgets/app_fit_labels.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   Future<void> render(WidgetTester tester, AppModel app) => tester.pumpWidget(
     MaterialApp(
       theme: AppTheme.light,
@@ -50,5 +52,22 @@ void main() {
       AppModel(name: 'Firefox', description: '', url: '', category: 'Browsers'),
     );
     expect(find.byType(Text), findsNothing);
+  });
+
+  testWidgets('the icon matches the equipment', (tester) async {
+    final apps = (await tester.runAsync(ConfigService().loadApps))!;
+    for (final (name, icon) in const [
+      ('Grupetto', Icons.pedal_bike),
+      ('QZ FitPro Treadmill Nightly', Icons.directions_run),
+      ('QZ FitPro Rower Nightly', Icons.rowing),
+      ('QZ FitPro Elliptical Nightly', Icons.fitness_center),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: AppFitLabels(app: apps[name]!)),
+        ),
+      );
+      expect(find.byIcon(icon), findsOneWidget, reason: name);
+    }
   });
 }
