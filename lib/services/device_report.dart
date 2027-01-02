@@ -125,7 +125,9 @@ class DeviceReportService {
 
     final grupetto = state(_grupetto);
     final overlay = grupetto == 'Enabled'
-        ? _overlay(await read('dumpsys activity services $_grupetto'))
+        ? grupettoOverlayState(
+            await read('dumpsys activity services $_grupetto'),
+          )
         : grupetto == 'Missing'
         ? 'App missing'
         : grupetto == 'Disabled'
@@ -184,7 +186,8 @@ class DeviceReportService {
     return result;
   }
 
-  static String _overlay(String? dump) {
+  /// Describes Grupetto's on-screen numbers from `dumpsys activity services`.
+  static String grupettoOverlayState(String? dump) {
     if (dump == null ||
         !dump.contains('ACTIVITY MANAGER SERVICES') ||
         dump.contains('Permission Denial')) {
